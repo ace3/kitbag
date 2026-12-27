@@ -1,0 +1,75 @@
+import Foundation
+
+public struct CommandResult: Sendable {
+    public let status: Int32
+    public let output: String
+    public let errorOutput: String
+}
+
+public enum CommandError: Error, Equatable {
+    case timedOut(String)
+}
+
+/// Runs a program with a list of arguments. Never through a shell.
+public enum CommandRunner {
+    /// `keepsOutput: false` throws the program's output away unread, for programs that may print secrets.
+    /// `input` reaches the program through a pipe, never through a file. `environment` adds to the app's own.
+    public static func run(_ path: String, _ arguments: [String], timeout: Duration = .seconds(10), keepsOutput: Bool = true, input: Data? = nil, environment: [String: String] = [:]) async throws -> CommandResult {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result { try runBlocking(path, arguments, timeout, keepsOutput, input, environment) })
+            }
+        }
+    }
+
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = Data()
+        var data: Data {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    private static func runBlocking(_ path: String, _ arguments: [String], _ timeout: Duration, _ keepsOutput: Bool, _ input: Data?, _ environment: [String: String]) throws -> CommandResult {
+        let process = Process(), output = Pipe(), errors = Pipe()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let stdin = input.map { _ in Pipe() }
+        process.standardInput = stdin ?? FileHandle.nullDevice
+        if !environment.isEmpty { process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 } }
+        process.standardOutput = keepsOutput ? output : FileHandle.nullDevice
+        process.standardError = errors
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        try process.run()
+        if let input, let handle = stdin?.fileHandleForWriting {
+            // A program that stops early must not take the app down with a broken pipe.
+            _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+            Thread.detachNewThread {
+                try? handle.write(contentsOf: input)
+                try? handle.close()
+            }
+        }
+
+        // Both are drained while the program runs, so a full pipe can't block it.
+        let out = Box(), err = Box(), group = DispatchGroup()
+        for (pipe, box) in keepsOutput ? [(output, out), (errors, err)] : [(errors, err)] {
+            let handle = pipe.fileHandleForReading
+            group.enter()
+            Thread.detachNewThread { [group] in
+                box.data = handle.readDataToEndOfFile()
+                group.leave()
+            }
+        }
+        if done.wait(timeout: .now() + .milliseconds(Int(timeout / .milliseconds(1)))) == .timedOut {
+            process.terminate()
+            if done.wait(timeout: .now() + 1) == .timedOut { kill(process.processIdentifier, SIGKILL) }
+            throw CommandError.timedOut(path)
+        }
+        // A program it started may still hold the pipe open; don't wait for that one.
+        _ = group.wait(timeout: .now() + 2)
+        return CommandResult(status: process.terminationStatus, output: String(decoding: out.data, as: UTF8.self),
+                             errorOutput: String(decoding: err.data, as: UTF8.self))
+    }
+}

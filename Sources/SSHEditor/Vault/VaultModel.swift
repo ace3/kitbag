@@ -1,0 +1,406 @@
+import AppKit
+import SSHRuntime
+import SSHVault
+import SwiftUI
+
+/// Where the encrypted vault is kept in sync.
+enum SyncPlace: Codable, Hashable {
+    case off
+    case folder(String)
+    case s3(S3Store)
+
+    var store: (any VaultStore)? {
+        switch self {
+        case .off: nil
+        case .folder(let path): FolderStore(folder: URL(fileURLWithPath: path))
+        case .s3(let store): store
+        }
+    }
+}
+
+/// The key vault of this Mac: its file, its lock, the keys lent to ssh-agent, and its sync.
+@Observable
+final class VaultModel {
+    enum Phase { case none, locked, unlocked }
+    enum SyncState: Equatable {
+        case idle, syncing
+        case done(Date)
+        case failed(String)
+        /// The stored vault needs a password this app doesn't have.
+        case needsPassword(isOther: Bool)
+    }
+
+    private(set) var phase: Phase
+    private(set) var items: [VaultItem] = []
+    /// Fingerprints of the keys ssh can use now.
+    private(set) var available: Set<String> = []
+    private(set) var hasAgent = true
+    private(set) var isBusy = false
+    private(set) var syncState = SyncState.idle
+    private(set) var place: SyncPlace
+    var notice: Notice?
+
+    @ObservationIgnored private var vault: Vault?
+    @ObservationIgnored private var lockTask: Task<Void, Never>?
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let agent: KeyAgent
+    private let folder: URL
+    /// `~/.ssh/vault`, where hosts find the public keys.
+    let publicFolder: URL
+    private var file: URL { folder.appending(path: "vault.json") }
+
+    init(home: String, defaults: UserDefaults) {
+        self.defaults = defaults
+        folder = URL(fileURLWithPath: home).appending(path: "Library/Application Support/SSH Editor/Vault")
+        publicFolder = URL(fileURLWithPath: home).appending(path: ".ssh/vault")
+        var socket: String?
+        #if DEBUG
+        // A test must never reach the user's agent, not even by forgetting to name its own.
+        let environment = ProcessInfo.processInfo.environment
+        socket = environment["SSHEDITOR_AGENT"] ?? environment["SSHEDITOR_HOME"].map { "\($0)/no-agent" }
+        #endif
+        agent = KeyAgent(socket: socket)
+        phase = FileManager.default.fileExists(atPath: folder.appending(path: "vault.json").path) ? .locked : .none
+        place = defaults.data(forKey: SettingKey.vaultSync).flatMap { try? JSONDecoder().decode(SyncPlace.self, from: $0) } ?? .off
+    }
+
+    // MARK: Opening and locking
+
+    /// Hours the keys stay usable after unlocking; 0 is until the vault is locked or the Mac restarts.
+    var hours: Int {
+        get {
+            access(keyPath: \.hours)
+            return defaults.object(forKey: SettingKey.vaultHours) as? Int ?? 8
+        }
+        set {
+            withMutation(keyPath: \.hours) { defaults.set(newValue, forKey: SettingKey.vaultHours) }
+            Task { await lend(again: true) }
+        }
+    }
+
+    func create(password: String) async {
+        await perform("Create the Vault") {
+            let new = try await Task.detached { try Vault(newWithPassword: password) }.value
+            try self.keep(new)
+            await self.opened()
+        }
+    }
+
+    func unlock(password: String) async {
+        let file = file
+        await perform("Unlock") {
+            self.vault = try await Task.detached { try Vault(data: Data(contentsOf: file), password: password) }.value
+            await self.opened()
+        }
+        if phase == .unlocked { await sync() }
+    }
+
+    /// Takes a vault that another Mac stored.
+    func open(_ place: SyncPlace, password: String) async -> Bool {
+        guard phase == .none, let store = place.store else { return false }
+        await perform("Open the Vault") {
+            let new = try await Task.detached {
+                guard let remote = try await store.read() else { throw SyncError.failed("There is no vault there yet.") }
+                return try Vault(data: remote.data, password: password)
+            }.value
+            try self.keep(new)
+            self.setPlace(place)
+            await self.opened()
+        }
+        return phase == .unlocked
+    }
+
+    private func opened() async {
+        phase = .unlocked
+        publish()
+        await lend(again: true)
+    }
+
+    /// Forgets the keys here and in the agent.
+    func lock() async {
+        lockTask?.cancel()
+        vault = nil
+        items = []
+        if phase == .unlocked { phase = .locked }
+        syncState = .idle
+        let lent = self.lent
+        for (fingerprint, key) in lent {
+            do {
+                try await agent.remove(key)
+                self.lent[fingerprint] = nil
+            } catch { notice = Notice(title: "A Key Is Still Available", message: "ssh-agent kept it: \(explain(error)) Restarting the Mac removes it.") }
+        }
+        await refresh()
+    }
+
+    /// Keys from before the app was last quit, which the agent still has.
+    var leftInAgent: Int {
+        access(keyPath: \.leftInAgent)
+        return phase == .locked ? lent.keys.count(where: available.contains) : 0
+    }
+
+    // MARK: ssh-agent
+
+    /// Public keys this app put in the agent, by fingerprint, so locking never removes someone else's.
+    private var lent: [String: String] {
+        get { defaults.dictionary(forKey: SettingKey.vaultLent) as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: SettingKey.vaultLent) }
+    }
+
+    /// Looks at what the agent has now. Keys expire there by themselves.
+    func refresh() async {
+        let found = await agent.fingerprints()
+        hasAgent = found != nil
+        available = found ?? []
+    }
+
+    /// Gives the agent every key it lacks, and with `again` a fresh time limit for those already there.
+    func lend(again: Bool = false) async {
+        guard phase == .unlocked else { return }
+        await refresh()
+        guard hasAgent else { return }
+        let wanted = Set(items.map(\.fingerprint)), lifetime: Duration? = hours == 0 ? nil : .seconds(hours * 3600)
+        for (fingerprint, key) in lent where !wanted.contains(fingerprint) {
+            try? await agent.remove(key)
+            lent[fingerprint] = nil
+        }
+        for item in items {
+            let isThere = available.contains(item.fingerprint)
+            // Added by something else, which decides how long it stays.
+            if isThere, lent[item.fingerprint] == nil || !again { continue }
+            do {
+                try await agent.add(item, lifetime: lifetime)
+                lent[item.fingerprint] = item.publicKey
+            } catch { notice = Notice(title: "“\(item.name)” Can’t Be Used", message: explain(error)) }
+        }
+        await refresh()
+        guard again else { return }
+        lockTask?.cancel()
+        lockTask = lifetime.map { lifetime in
+            Task { [weak self] in
+                try? await Task.sleep(for: lifetime)
+                if !Task.isCancelled { await self?.lock() }
+            }
+        }
+    }
+
+    // MARK: Keys
+
+    /// A name for a file's key: letters, numbers, `.`, `_` and `-`, and not in use.
+    func freeName(for path: String) -> String {
+        var name = (path as NSString).lastPathComponent
+        for ending in [".pem", ".key", ".txt"] where name.lowercased().hasSuffix(ending) { name = String(name.dropLast(ending.count)) }
+        name = String(name.map { Vault.isValidName("a\($0)") ? $0 : "-" }.prefix(80)).trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+        if name.isEmpty { name = "key" }
+        let used = Set(items.map { $0.name.lowercased() })
+        var free = name, number = 2
+        while used.contains(free.lowercased()) { free = "\(name)-\(number)"; number += 1 }
+        return free
+    }
+
+    /// Returns `false` when the key's passphrase is needed first.
+    func add(file path: String, passphrase: String?) async -> Bool {
+        var needsPassphrase = false
+        let name = freeName(for: path)
+        await change("Add the Key") { vault in
+            do {
+                let pair = try await KeyPair.read(path, passphrase: passphrase)
+                try vault.add(name: name, pair)
+                await MainActor.run { self.origins[path] = VaultItem.fingerprint(ofPublicKey: pair.publicKey) }
+            } catch KeyError.needsPassphrase {
+                await MainActor.run { needsPassphrase = true }
+            }
+        }
+        return !needsPassphrase
+    }
+
+    func generate(name: String) async {
+        await change("Make the Key") { try $0.add(name: name, .generate(comment: name)) }
+    }
+
+    func delete(_ item: VaultItem) async { await change("Delete the Key") { try $0.delete(item.id) } }
+
+    func changePassword(from old: String, to new: String) async -> Bool {
+        var isDone = false
+        await change("Change the Password") { vault in
+            guard vault.isPassword(old) else { throw VaultError.wrongPassword }
+            try vault.setPassword(new)
+            await MainActor.run { isDone = true }
+        }
+        // The copy from before still opens with the old password.
+        if isDone { try? FileManager.default.removeItem(at: folder.appending(path: "previous.json")) }
+        return isDone
+    }
+
+    /// Where keys came from. Files in Downloads can't be recognized by their contents without a prompt.
+    var origins: [String: String] {
+        get {
+            access(keyPath: \.origins)
+            return defaults.dictionary(forKey: SettingKey.vaultOrigins) as? [String: String] ?? [:]
+        }
+        set { withMutation(keyPath: \.origins) { defaults.set(newValue, forKey: SettingKey.vaultOrigins) } }
+    }
+
+    func item(for key: SSHKey) -> VaultItem? {
+        let fingerprint = key.fingerprint ?? origins[key.path]
+        return items.first { $0.fingerprint == fingerprint }
+    }
+
+    /// Only once the vault has exactly this file.
+    func trashOriginal(_ path: String, of item: VaultItem) {
+        do {
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            guard phase == .unlocked, text.trimmingCharacters(in: .whitespacesAndNewlines) == item.privateKey.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                notice = Notice(title: "The Original Stays", message: "The file isn’t the same as the key in the vault.")
+                return
+            }
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+            origins[path] = nil
+        } catch { notice = Notice(title: "Can’t Move the Original to the Trash", message: explain(error)) }
+    }
+
+    /// The private key as a file again, so nobody is locked in.
+    func export(_ item: VaultItem) {
+        let panel = NSSavePanel()
+        panel.message = "Anyone who gets this file can use the key."
+        panel.nameFieldStringValue = item.name
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try? FileManager.default.removeItem(at: url)
+            guard FileManager.default.createFile(atPath: url.path, contents: Data(item.privateKey.utf8), attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
+        } catch { notice = Notice(title: "Can’t Save the Key", message: explain(error)) }
+    }
+
+    /// Names for the host panel, also while the vault is locked.
+    var publicNames: [String] {
+        if phase == .unlocked { return items.map(\.name) }
+        return ((try? FileManager.default.contentsOfDirectory(atPath: publicFolder.path)) ?? []).filter { $0.hasSuffix(".pub") }.map { String($0.dropLast(4)) }.sorted()
+    }
+
+    static func path(ofPublicKey name: String) -> String { "~/.ssh/vault/\(name).pub" }
+
+    // MARK: Changing and saving
+
+    /// One thing at a time: a change made during a sync waits for it, and is not lost.
+    private func waitForTurn() async {
+        while isBusy { try? await Task.sleep(for: .milliseconds(30)) }
+        isBusy = true
+    }
+
+    private func perform(_ name: String, _ body: () async throws -> Void) async {
+        await waitForTurn()
+        defer { isBusy = false }
+        do { try await body() } catch { notice = Notice(title: "Can’t \(name)", message: explain(error)) }
+    }
+
+    private func change(_ name: String, _ edit: @escaping @Sendable (inout Vault) async throws -> Void) async {
+        var isChanged = false
+        await perform(name) {
+            guard let vault = self.vault else { return }
+            let new = try await Task.detached {
+                var new = vault
+                try await edit(&new)
+                return new
+            }.value
+            // Locked meanwhile: the change is dropped, not half made.
+            guard self.phase == .unlocked, try new.data() != vault.data() else { return }
+            try self.keep(new)
+            self.publish()
+            isChanged = true
+        }
+        guard isChanged else { return }
+        await lend()
+        await sync()
+    }
+
+    /// Writes the encrypted file, and keeps the one before it.
+    private func keep(_ new: Vault) throws {
+        let data = try new.data(), files = FileManager.default, before = folder.appending(path: "previous.json"), next = folder.appending(path: "next.json")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? files.removeItem(at: next)
+        guard files.createFile(atPath: next.path, contents: data, attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
+        if files.fileExists(atPath: file.path) {
+            try? files.removeItem(at: before)
+            try files.copyItem(at: file, to: before)
+        }
+        guard rename(next.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        vault = new
+    }
+
+    private func publish() {
+        items = vault?.items ?? []
+        do { try PublicKeyFiles.write(items, to: publicFolder) } catch { notice = Notice(title: "Can’t Write the Public Keys", message: explain(error)) }
+    }
+
+    // MARK: Sync
+
+    func setPlace(_ place: SyncPlace) {
+        self.place = place
+        syncState = .idle
+        defaults.set(try? JSONEncoder().encode(place), forKey: SettingKey.vaultSync)
+    }
+
+    func sync() async { await sync(joiningWith: nil) }
+
+    /// When the app comes to the front: fetches what other Macs changed, but not every few seconds.
+    func syncIfOld() async {
+        await refresh()
+        guard phase == .unlocked, place != .off, !isBusy else { return }
+        switch syncState {
+        case .done(let date) where date.timeIntervalSinceNow > -120: return
+        case .syncing, .needsPassword: return
+        default: await sync()
+        }
+    }
+
+    /// With the stored vault's password, both are combined and that password becomes this Mac's.
+    func sync(joiningWith password: String?) async {
+        guard phase == .unlocked, place != .off else { return }
+        await waitForTurn()
+        // Both may have changed while waiting.
+        guard let vault, let store = place.store else { return isBusy = false }
+        syncState = .syncing
+        do {
+            let new = try await Task.detached {
+                var new = vault
+                if let password { try await new.join(store, password: password) } else { try await new.sync(with: store) }
+                return new
+            }.value
+            if phase == .unlocked {
+                if try new.data() != vault.data() { try keep(new) }
+                publish()
+                syncState = .done(Date())
+            }
+        } catch VaultError.otherVault { syncState = .needsPassword(isOther: true)
+        } catch VaultError.passwordChanged { syncState = .needsPassword(isOther: false)
+        } catch VaultError.wrongPassword {
+            syncState = .needsPassword(isOther: false)
+            notice = Notice(title: "Wrong Password", message: "It doesn’t open the stored vault.")
+        } catch { syncState = .failed(explain(error)) }
+        isBusy = false
+        await lend()
+    }
+
+    func explain(_ error: Error) -> String {
+        switch error {
+        case VaultError.wrongPassword: "The password is wrong."
+        case VaultError.weakPassword: "Use at least \(Vault.minimumPasswordLength) characters. Several unrelated words work well."
+        case VaultError.damaged: "The vault file is damaged, or someone changed it. It was not used."
+        case VaultError.tooNew: "A newer version of SSH Editor made this vault. Update this one first."
+        case VaultError.otherVault: "It is another vault."
+        case VaultError.passwordChanged: "Its password was changed on another Mac."
+        case VaultError.keyExists(let name): "The vault already has “\(name)”."
+        case VaultError.invalidName: "Use letters, numbers, dots, dashes and underscores for the name."
+        case KeyError.wrongPassphrase: "The key’s passphrase is wrong."
+        case KeyError.needsPassphrase: "The key has a passphrase."
+        case KeyError.notAKey: "The file isn’t a private key that ssh understands."
+        case KeyError.unreadable(let path): "\((path as NSString).lastPathComponent) can’t be read, or others can read it too. ssh wants its permissions to be 600."
+        case KeyError.agent(let reason): reason
+        case SyncError.missingFolder(let path): "The folder \((path as NSString).abbreviatingWithTildeInPath) isn’t there. Is Dropbox running?"
+        case SyncError.missingProgram: "The aws command isn’t installed. Install it with: brew install awscli"
+        case SyncError.failed(let reason): reason
+        case SyncError.tooBusy, SyncError.changedMeanwhile: "Another Mac keeps changing it. Try again in a moment."
+        default: error.localizedDescription
+        }
+    }
+}

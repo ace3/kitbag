@@ -1,0 +1,161 @@
+# SSH Editor guide
+
+- [First start](#first-start)
+- [Edit a host](#edit-a-host)
+- [Save, undo and restore](#save-undo-and-restore)
+- [Choose how a host connects](#choose-how-a-host-connects)
+- [Connect and test](#connect-and-test)
+- [Move your keys into the vault](#move-your-keys-into-the-vault)
+- [Sync the vault](#sync-the-vault)
+- [How the vault is encrypted](#how-the-vault-is-encrypted)
+- [Other pages](#other-pages)
+- [Settings](#settings)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [If something goes wrong](#if-something-goes-wrong)
+
+## First start
+
+SSH Editor opens `~/.ssh/config` and every file it includes. There is nothing to import. It changes nothing until you save.
+
+Top-level groups are at the bottom of the sidebar. Click one, or swipe the sidebar, to switch. Hosts without a group are under **Ungrouped**. Press ⌘K to search all hosts.
+
+If SSH Config Editor is open too, quit it. Otherwise it may write its older copy over your changes.
+
+## Edit a host
+
+Click a host to open its panel:
+
+| Tab | What it shows |
+| --- | --- |
+| Settings | Address, user, port, group, route, keys, port forwarding and other options |
+| Test | A check of each step on the way to the host |
+| File | The host's lines in the config file, which you can edit as text |
+| History | Earlier versions of the host, from your backups |
+| All | Every option ssh uses for the host, and where each one is set |
+
+Press ⌘N for a new host. The **…** menu duplicates, moves, turns off or deletes a host.
+
+Gray values come from ssh's defaults or from another part of your config, such as `Host *`.
+
+## Save, undo and restore
+
+Edits collect until you save them, so you can change several hosts at once. Undo with ⌘Z.
+
+1. Press ⌘S or click **Review and Save…**.
+2. Check the changed lines, and the list of hosts whose settings change.
+3. Click **Save**.
+
+Each save first copies your files to `~/Library/Application Support/SSH Editor/Backups`. To go back, choose **File › Restore a Backup…**, or open one host's **History** tab.
+
+If your config has a `Match exec` line, ssh has to run its command to work out your settings. The app shows you the command and asks once before allowing that.
+
+## Choose how a host connects
+
+Under **Route** in the host's settings:
+
+- **Direct** connects straight to the address.
+- **Through a Host** goes through another host first (`ProxyJump`).
+- **Cloudflare** goes through Cloudflare with `cloudflared access`. Install it with `brew install cloudflared`. If the server needs a Cloudflare sign-in, run a test on the **Test** tab; it then shows a **Sign In…** button.
+
+**Auto route** is for a server that is on your own network at home and reached another way elsewhere. Enter its local address. ssh then checks for up to a second whether that address answers, and otherwise uses the normal route. It is a standard `Match` rule in your config, so it works in every program that uses ssh.
+
+Some servers block an address for a short time after many connections that never log in. The Auto route's check counts as one, so avoid opening many connections within a few seconds.
+
+## Connect and test
+
+**Connect** (⌘O) opens a tab in iTerm or Terminal and runs `ssh <host>`. macOS asks once for permission.
+
+**Test** signs in to each host on the way and leaves again. It never accepts a new host key; for a new server, connect once in the terminal and compare the fingerprint.
+
+![A passed connection test](images/test.png)
+
+## Move your keys into the vault
+
+The vault keeps private keys in one encrypted file instead of loose files in `~/.ssh`.
+
+![The vault with two keys](images/vault.png)
+
+**Make the vault.** Open the **Vault** page and choose a master password of at least 12 characters. Several unrelated words work well.
+
+> **Nobody can reset the master password.** If you lose it, the keys in the vault are lost. Store it in a password manager.
+
+**Move a key in:**
+
+1. On the **Keys** page, click **Add to Vault**. If the key has a passphrase, enter it; the vault remembers it.
+2. Click **Use the Vault's Copy**. The hosts that used the file now use the vault's key.
+3. Review and save, then check that you can still connect.
+4. Click **Move Original to Trash…**. Skip this step if another program reads that file directly.
+
+To make a new key, click **New Key…** on the Vault page, then **Copy Public Key** and add it to your server's `~/.ssh/authorized_keys`.
+
+**Lock and unlock.** While the vault is unlocked, any program running as you can use its keys through `ssh-agent`. By default they are taken back after 8 hours; you can choose another time, or click **Lock Now**. Quitting SSH Editor doesn't lock them.
+
+Hosts name the public key, for example `IdentityFile ~/.ssh/vault/work.pub`. This works together with `IdentitiesOnly yes`.
+
+**Get a key back out.** **Save a Copy…** writes the private key to a normal file.
+
+## Sync the vault
+
+Only the encrypted vault file is synced. Your SSH config isn't.
+
+On the Vault page, click **Set Up…** and choose one:
+
+- **Dropbox or Folder:** any folder that syncs by itself, such as Dropbox or iCloud Drive.
+- **S3 Bucket:** needs the `aws` command (`brew install awscli`) and a profile that works, which you set up with `aws configure`. SSH Editor never sees the credentials. The profile needs `s3:GetObject` and `s3:PutObject` for the file, and `s3:ListBucket` for the bucket. For another service that works like S3, enter its address too. It has to support conditional writes (`If-Match` and `If-None-Match`).
+
+**On your other Mac,** open the Vault page and click **Open a Vault From Dropbox or S3…**. Choose the same place and enter the master password.
+
+The vault syncs when you unlock it, when you change it, and when you return to the app. If both Macs made changes, they are combined key by key. If both changed the same key, the later change wins.
+
+**Changing the master password** makes the other Macs ask for the new one at their next sync. Older copies of the file, such as Dropbox's version history, still open with the old password. If the old password leaked, replace the keys on your servers too.
+
+## How the vault is encrypted
+
+- The file is `~/Library/Application Support/SSH Editor/Vault/vault.json`.
+- The master password goes through PBKDF2-HMAC-SHA256 with 1,000,000 rounds and a random salt.
+- The result unlocks a random 256-bit key, which encrypts key names, private keys, passphrases and public keys with AES-256-GCM. A file that was changed or damaged is refused.
+- Readable to anyone who has the file: a random vault ID, the salt, the number of rounds, and when the password was last changed.
+- Private keys go to `ssh-agent` through a pipe and aren't written to disk unencrypted. Public keys are plain files in `~/.ssh/vault`.
+
+This protects the file if someone copies it or gets into your Dropbox or bucket. It doesn't protect against malware running on your Mac while the vault is unlocked. The code hasn't had an independent security review.
+
+## Other pages
+
+- **Known Hosts** lists saved server keys, including hidden (hashed) names of hosts in your config. **Forget…** removes one after making a copy of the file.
+- **Keys** lists private key files, which hosts use them, and problems such as wrong permissions.
+- **Tunnels** shows `cloudflared` tunnels on this Mac. It only shows them.
+- **Doctor** finds mistakes in your config: missing keys, undefined jump hosts, files that ssh never reads, host-key checking turned off, and more.
+
+## Settings
+
+Press ⌘, to open them.
+
+- **Read-only folders** (General): for config files that a script or another tool writes. Their hosts are shown but locked until you unlock them.
+- **Commands:** the `Match exec` commands you have allowed.
+- **Appearance:** light or dark, accent color, and window style.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| ⌘K | Search |
+| ⌘N, ⇧⌘N | New host, new group |
+| ⌘S | Review and save |
+| ⌘Z, ⇧⌘Z | Undo, redo |
+| ⌘O | Connect |
+| ⇧⌘C | Copy the ssh command |
+| ⌘D | Duplicate the host |
+| ⌘1 to ⌘6 | Hosts, Known Hosts, Keys, Vault, Tunnels, Doctor |
+| ⌥⌘1, ⌥⌘2, … | Go to a group |
+| ⌥⌘←, ⌥⌘→ | Previous or next group |
+| ⌃⌘S | Show or hide the sidebar |
+
+## If something goes wrong
+
+- **macOS won't open the app.** Go to **System Settings › Privacy & Security** and click **Open Anyway**.
+- **Connect does nothing.** Allow SSH Editor to control your terminal in **System Settings › Privacy & Security › Automation**.
+- **"Permission denied" for a host with a vault key.** Unlock the vault. If the panel says its key is in the vault, click **Open Vault**.
+- **"Not synced."** The Vault page shows the reason under the sync location. For a folder, check that Dropbox is running.
+- **A save went wrong.** Choose **File › Restore a Backup…**.
+
+To report a problem, [open an issue](https://github.com/ace3/ssh-editor/issues). Remove real host names, addresses and user names first. Never include private keys.

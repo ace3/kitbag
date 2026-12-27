@@ -53,6 +53,7 @@ private struct ApprovalView: View {
         case .run: "An agent wants to use a secret"
         case .read: "An agent wants to read a secret"
         case .add: "An agent wants to add a secret"
+        case .runOnHost(let target, _, _): "An agent wants to use “\(target.alias)”"
         }
     }
 
@@ -72,10 +73,14 @@ private struct ApprovalView: View {
                 part(command.variables.count == 1 ? "With this secret" : "With these secrets") {
                     ForEach(command.variables, id: \.name) { Text("\($0.name) ← \($0.secret.description)") }
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    Toggle("Remember this exact request for 1 hour", isOn: $isRemembered)
-                    Text("It then runs without asking, until the vault locks. If it starts a script, that script can change meanwhile.").font(.caption).foregroundStyle(.secondary).padding(.leading, 20)
-                }
+                remember
+            case .runOnHost(let target, let line, let keys):
+                CommandText(line: line, isReadToTheEnd: $isReadToTheEnd)
+                part("On the server") { Text(target.address) }
+                if !target.hops.isEmpty { part("Going through") { Text(target.hops.joined(separator: ", ")) } }
+                if !target.programs.isEmpty { part("ssh starts this on your Mac to get there") { ForEach(target.programs, id: \.self) { Text($0) } } }
+                if !keys.isEmpty { part(keys.count == 1 ? "Signing in with the vault’s key" : "Signing in with the vault’s keys") { Text(keys.joined(separator: ", ")) } }
+                remember
             case .read(let reference):
                 part("Secret") { Text(reference.description) }
                 Label("The agent gets the value itself. It becomes part of the conversation, which is sent to the company that runs the agent.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -88,7 +93,7 @@ private struct ApprovalView: View {
                 if agents.waitingCount > 0 { Text("\(agents.waitingCount) more waiting").font(.callout).foregroundStyle(.secondary) }
                 Spacer()
                 Button("Deny") { agents.deny(approval) }.keyboardShortcut(.cancelAction)
-                Button(AgentsModel.hasTouchID ? "Allow with Touch ID" : "Allow with Password…") { agents.allow(approval, remember: isRemembered) }
+                Button(UserCheck.hasTouchID ? "Allow with Touch ID" : "Allow with Password…") { agents.allow(approval, remember: isRemembered) }
                     .disabled(needsReading || agents.isChecking)
                     .help(needsReading ? "Scroll to the end of the command first" : "")
             }
@@ -104,7 +109,19 @@ private struct ApprovalView: View {
         }
     }
 
-    private var needsReading: Bool { if case .run = approval.kind { !isReadToTheEnd } else { false } }
+    private var needsReading: Bool {
+        switch approval.kind {
+        case .run, .runOnHost: !isReadToTheEnd
+        case .read, .add: false
+        }
+    }
+
+    private var remember: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Toggle("Remember this exact request for 1 hour", isOn: $isRemembered)
+            Text("It then runs without asking, until the vault locks. If it starts a script, that script can change meanwhile.").font(.caption).foregroundStyle(.secondary).padding(.leading, 20)
+        }
+    }
 
     private func part(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 3) {

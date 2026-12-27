@@ -1,7 +1,8 @@
 import Foundation
 
-/// The decision to let agents see a folder's secrets, or not any more.
+/// The decision to let agents see a folder's secrets or use a host, or not any more.
 struct Share: Codable, Hashable, Sendable {
+    /// Or a host's name.
     let folder: String
     var isShared: Bool
     var changed: Int64
@@ -23,15 +24,19 @@ extension Vault {
 
     public mutating func setShared(_ folder: String, _ isShared: Bool) throws {
         guard Secret.isValidPath(folder) else { throw VaultError.invalidPath }
-        var shares = allShares
-        if let index = shares.firstIndex(where: { $0.folder == folder }) {
-            guard shares[index].isShared != isShared else { return }
-            shares[index].isShared = isShared
-            shares[index].changed = max(Self.now(), shares[index].changed + 1)
-        } else {
-            guard isShared else { return }
-            shares.append(Share(folder: folder, isShared: true, changed: Self.now()))
-        }
-        try setShares(Share.merged(shares, []))
+        if let shares = Self.changed(allShares, folder, isShared) { try setShares(shares) }
+    }
+
+    public var sharedHosts: [String] { allHostShares.filter(\.isShared).map(\.folder) }
+
+    public mutating func setSharedHost(_ name: String, _ isShared: Bool) throws {
+        if let shares = Self.changed(allHostShares, name, isShared) { try setHostShares(shares) }
+    }
+
+    /// `nil` if it is that way already.
+    private static func changed(_ shares: [Share], _ name: String, _ isShared: Bool) -> [Share]? {
+        let known = shares.first { $0.folder == name }
+        guard known?.isShared ?? false != isShared else { return nil }
+        return Share.merged(shares.filter { $0.folder != name } + [Share(folder: name, isShared: isShared, changed: max(now(), (known?.changed ?? 0) + 1))], [])
     }
 }

@@ -35,6 +35,7 @@ final class VaultModel {
     private(set) var secrets: [Secret] = []
     /// What agents may see, with everything inside.
     private(set) var sharedFolders: [String] = []
+    private(set) var sharedHosts: [String] = []
     @ObservationIgnored var onLock: () -> Void = {}
     /// The open secret. Gone when the vault locks, because it holds readable values.
     var draft: SecretDraft?
@@ -136,6 +137,7 @@ final class VaultModel {
         items = []
         secrets = []
         sharedFolders = []
+        sharedHosts = []
         onLock()
         (draft, afterDiscarding, afterUpgrading, isImporting) = (nil, nil, nil, false)
         if phase == .unlocked { phase = .locked }
@@ -176,12 +178,12 @@ final class VaultModel {
         guard phase == .unlocked else { return }
         await refresh()
         guard hasAgent else { return }
-        let wanted = Set(items.map(\.fingerprint)), lifetime: Duration? = hours == 0 ? nil : .seconds(hours * 3600)
+        let lendable = items.filter { !$0.asksFirst }, wanted = Set(lendable.map(\.fingerprint)), lifetime: Duration? = hours == 0 ? nil : .seconds(hours * 3600)
         for (fingerprint, key) in lent where !wanted.contains(fingerprint) {
             try? await agent.remove(key)
             lent[fingerprint] = nil
         }
-        for item in items {
+        for item in lendable {
             let isThere = available.contains(item.fingerprint)
             // Added by something else, which decides how long it stays.
             if isThere, lent[item.fingerprint] == nil || !again { continue }
@@ -361,6 +363,13 @@ final class VaultModel {
 
     func setShared(_ folder: String, _ isShared: Bool) async { await change(isShared ? "Share the Folder" : "Stop Sharing") { try $0.setShared(folder, isShared) } }
 
+    func setSharedHost(_ name: String, _ isShared: Bool) async { await change(isShared ? "Share the Host" : "Stop Sharing") { try $0.setSharedHost(name, isShared) } }
+
+    func setAsksFirst(_ item: VaultItem, _ asksFirst: Bool) async { await change("Change the Key") { try $0.setAsksFirst(item.id, asksFirst) } }
+
+    /// The keys whose public files are among these.
+    func keys(at paths: [String]) -> [VaultItem] { items.filter { paths.contains(publicFolder.appending(path: "\($0.name).pub").path) } }
+
     func setReadableByAgents(_ secret: Secret, _ isReadable: Bool) async { await change("Change the Secret") { try $0.setReadableByAgents(secret.id, isReadable) } }
 
     /// For an agent, which gets the problem as an answer instead of an alert here.
@@ -449,6 +458,7 @@ final class VaultModel {
         items = vault?.items ?? []
         secrets = vault?.secrets ?? []
         sharedFolders = vault?.sharedFolders ?? []
+        sharedHosts = vault?.sharedHosts ?? []
         if let draft, let id = draft.id {
             if let secret = secrets.first(where: { $0.id == id }) { draft.update(from: secret) } else if !draft.isChanged { self.draft = nil }
         }

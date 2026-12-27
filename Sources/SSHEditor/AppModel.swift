@@ -1,3 +1,4 @@
+import AgentAccess
 import AppKit
 import SSHConfigKit
 import SSHRuntime
@@ -202,6 +203,11 @@ final class AppModel {
         vault = VaultModel(home: home, defaults: defaults)
         agents = AgentsModel(vault: vault, home: home, defaults: defaults)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
+        agents.savedHosts = { [weak self] in Set(self?.loaded?.config.aliases ?? []) }
+        agents.findTarget = { [weak self] in
+            guard let self else { throw AgentError("SSH Editor is quitting.") }
+            return try await target(of: $0)
+        }
     }
 
     // MARK: Loading
@@ -628,6 +634,10 @@ final class AppModel {
             notice = Notice(title: "Can’t Connect to “\(host.alias)” Yet", message: host.isDisabled ? "The host is turned off. Turn it on and save first." : "ssh only knows saved hosts. Review and save your changes first.")
             return
         }
+        if let key = guardedKey(of: host) {
+            notice = Notice(title: "“\(key.name)” Asks Before Each Use", message: "A terminal can’t use this key. To connect with it, turn off “Ask before each use” on the Vault page.")
+            return
+        }
         let app = terminalApp
         Task {
             do {
@@ -664,13 +674,25 @@ final class AppModel {
         #if DEBUG
         if let other = ProcessInfo.processInfo.environment["SSHEDITOR_SSH"] { ssh = other }
         #endif
-        let test = ConnectionTest(configPath: isUserConfig ? nil : configPath, ssh: ssh)
+        var test = ConnectionTest(configPath: isUserConfig ? nil : configPath, ssh: ssh)
+        let isGuarded = guardedKey(of: host) != nil, configPath = isUserConfig ? nil : configPath, home = home
         testTasks[alias]?.cancel()
         tests[alias] = TestRun()
         testTasks[alias] = Task { [weak self] in
+            var agent: PrivateAgent?
+            if isGuarded, let vault = self?.vault {
+                guard await UserCheck.isPresent("use this host’s key for a test") else {
+                    self?.tests[alias] = nil
+                    return
+                }
+                let paths = (try? await RemoteTarget.find(alias, configPath: configPath, home: home).keyFiles) ?? []
+                agent = try? await PrivateAgent(with: vault.keys(at: paths), lifetime: .seconds(300))
+                if let agent { test.environment["SSH_AUTH_SOCK"] = agent.socket }
+            }
             await test.run(alias) { hops in
                 await MainActor.run { if !Task.isCancelled { self?.tests[alias]?.hops = hops } }
             }
+            await agent?.stop()
             if !Task.isCancelled { self?.tests[alias]?.isRunning = false }
         }
     }
@@ -805,6 +827,22 @@ final class AppModel {
     func disapprove(_ command: String) {
         withMutation(keyPath: \.unapprovedCommands) { defaults.set(approvedCommands.filter { $0 != command }, forKey: SettingKey.approvedCommands) }
     }
+
+    /// Where ssh would go for an agent's command. Reads the files again, as ssh will.
+    private func target(of alias: String) async throws -> (RemoteTarget, keys: [VaultItem]) {
+        let path = configPath, home = home, approved = Set(approvedCommands)
+        let config = try await Task.detached { try LoadedConfig(rootPath: path, home: home).config }.value
+        guard config.aliases.contains(alias) else { throw AgentError("“\(alias)” is no longer in the user’s SSH config.") }
+        // Even looking up the host would run them.
+        guard config.matchCommands.isSubset(of: approved) else { throw AgentError("The user’s SSH config runs a command that they haven’t allowed yet. Ask them to open the host in SSH Editor, on the All tab.") }
+        do {
+            let target = try await RemoteTarget.find(alias, configPath: isUserConfig ? nil : path, home: home)
+            return (target, vault.keys(at: target.keyFiles))
+        } catch let error as ConfigRejected { throw AgentError("ssh can’t use this host: \(error.message)") }
+    }
+
+    /// The host's key that has to be approved each time, so ssh in a terminal can't have it.
+    func guardedKey(of host: HostEntry) -> VaultItem? { vault.keys(at: host.keyFiles.map(full)).first(where: \.asksFirst) }
 
     func effectiveSettings(of host: HostEntry) async throws -> EffectiveSettings {
         let reader = SSHSettingsReader()

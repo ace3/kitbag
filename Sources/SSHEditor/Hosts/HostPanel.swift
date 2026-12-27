@@ -62,7 +62,9 @@ struct HostPanel: View {
                     } else if model.isWrittenByScript(host) {
                         Label("Unlocked. The script that writes this file can replace your edits.", systemImage: "lock.open").font(.callout).foregroundStyle(.secondary)
                     }
-                    if !host.isDisabled, model.needsVault(host) {
+                    if !host.isDisabled, let key = model.guardedKey(of: host) {
+                        Label("Its key “\(key.name)” asks before each use, so a terminal can’t connect with it.", systemImage: "hand.raised").font(.callout)
+                    } else if !host.isDisabled, model.needsVault(host) {
                         HStack(alignment: .firstTextBaseline) {
                             Label("Its key is in the vault, which isn’t unlocked.", systemImage: "key.slash")
                             Spacer()
@@ -110,6 +112,10 @@ struct HostActions: View {
         }
         .disabled(isLocked || host.isDisabled)
         Button(host.isDisabled ? "Turn On" : "Turn Off") { model.setDisabled(!host.isDisabled, host) }.disabled(isLocked)
+        if model.agents.isOn, model.vault.phase == .unlocked {
+            let isShared = model.vault.sharedHosts.contains(host.alias)
+            Button(isShared ? "Stop Sharing With Agents" : "Share With Agents") { model.agents.share(host.alias, !isShared) }.disabled(host.isDisabled && !isShared)
+        }
         Divider()
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: host.file)]) }
         Divider()

@@ -10,24 +10,25 @@ struct AgentsPage: View {
         let agents = model.agents
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Agents such as Claude Code and Codex can run commands with your secrets without seeing them. SSH Editor runs the command, hides the values in its output, and asks you first.").foregroundStyle(.secondary)
+                Text("Agents such as Claude Code and Codex can run commands with your secrets without seeing them, and commands on your servers without getting a key. SSH Editor runs each command, and asks you first.").foregroundStyle(.secondary)
                 OptionGroup(title: "Access") {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 8) {
-                                Text("Let agents ask for secrets")
+                                Text("Let agents ask")
                                 Chip { Text("Experimental") }
                             }
                             Text(status.text).font(.caption).foregroundStyle(status.isProblem ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                         }
                         Spacer()
-                        Toggle("Let agents ask for secrets", isOn: Binding { agents.isOn } set: { agents.isOn = $0 }).toggleStyle(.switch).labelsHidden()
+                        Toggle("Let agents ask", isOn: Binding { agents.isOn } set: { agents.isOn = $0 }).toggleStyle(.switch).labelsHidden()
                     }
                     .optionRow(isLast: true)
                 }
                 if agents.isOn {
                     SetupGroup()
                     SharedFolders(model: model, vault: model.vault)
+                    if model.vault.phase == .unlocked { SharedHosts(model: model, vault: model.vault) }
                 }
                 AgentLogList(agents: agents)
             }
@@ -116,7 +117,7 @@ private struct SharedFolders: View {
                         Text(vault.sharedFolders.isEmpty ? "Agents see nothing until you share a folder." : "").foregroundStyle(.secondary)
                         Spacer()
                         Menu("Share a Folder") {
-                            ForEach(choices, id: \.self) { folder in Button(folder) { Task { await vault.setShared(folder, true) } } }
+                            ForEach(choices, id: \.self) { folder in Button(folder) { vault.prepareForSecrets { Task { await vault.setShared(folder, true) } } } }
                         }
                         .glassMenu()
                         .disabled(choices.isEmpty)
@@ -131,6 +132,44 @@ private struct SharedFolders: View {
     private static func summary(_ secrets: [Secret]) -> String {
         let readable = secrets.filter(\.isReadableByAgents).count
         return "\(secrets.count) \(secrets.count == 1 ? "secret" : "secrets")" + (readable == 0 ? "" : ", \(readable) of them can be read")
+    }
+}
+
+private struct SharedHosts: View {
+    let model: AppModel
+    let vault: VaultModel
+
+    var body: some View {
+        let saved = Set((model.inventory?.hosts ?? []).map(\.alias))
+        VStack(alignment: .leading, spacing: 8) {
+            OptionGroup(title: "Shared servers") {
+                ForEach(vault.sharedHosts, id: \.self) { name in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name)
+                            if !saved.contains(name) { Text("No host has this name any more.").font(.caption).foregroundStyle(.orange) }
+                        }
+                        Spacer()
+                        Button("Stop Sharing") { model.agents.share(name, false) }.glassButton().accessibilityLabel("Stop sharing \(name)")
+                    }
+                    .optionRow(isLast: false)
+                }
+                HStack {
+                    Text(vault.sharedHosts.isEmpty ? "Agents can’t use any server until you share one." : "").foregroundStyle(.secondary)
+                    Spacer()
+                    Menu("Share a Server") {
+                        ForEach(model.spaces) { space in
+                            let hosts = model.sections(of: space).flatMap(\.rows).map(\.host).filter { !$0.isDisabled && !vault.sharedHosts.contains($0.alias) }
+                            if !hosts.isEmpty { Menu(space.name) { ForEach(hosts) { host in Button(host.alias) { model.agents.share(host.alias, true) } } } }
+                        }
+                    }
+                    .glassMenu()
+                    .disabled(model.inventory?.hosts.isEmpty != false)
+                }
+                .optionRow(isLast: true)
+            }
+            Text("Agents see only the names. They ask for one command at a time, and you see where ssh goes before it runs. To keep a key for such commands only, turn on “Ask before each use” for it on the Vault page.").font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -184,6 +223,8 @@ private struct LogRow: View {
         case "run_command": "Run a command"
         case "read_secret": "Read a value"
         case "add_secret": "Add a secret"
+        case "list_hosts": "Listed the shared servers"
+        case "run_on_host": "Run a command on a server"
         default: entry.tool
         }
     }
@@ -194,7 +235,7 @@ private struct LogRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 if let command = entry.command { Text(command).font(.callout.monospaced()).lineLimit(4) } else { Text(action) }
                 if !entry.secrets.isEmpty { Text(entry.secrets.joined(separator: ", ")).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                Text([outcome.text, entry.detail, entry.client, entry.folder.map { ($0 as NSString).abbreviatingWithTildeInPath }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                Text([outcome.text, entry.host.map { "On \($0)" }, entry.detail, entry.client, entry.folder.map { ($0 as NSString).abbreviatingWithTildeInPath }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
             }
             .textSelection(.enabled)
             Spacer(minLength: 8)

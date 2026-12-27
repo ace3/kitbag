@@ -263,6 +263,21 @@ private func opensInVersion1(_ vault: Vault) throws -> Bool {
         #expect(!String(decoding: try a.data(), as: UTF8.self).contains("other"))
     }
 
+    @Test func hostsAndGuardedKeys() throws {
+        var a = try makeVault(["one"])
+        #expect(!a.holdsSecrets)
+        try a.setAsksFirst(a.items[0].id, true)
+        #expect(a.holdsSecrets && a.items[0].asksFirst)
+        var b = a
+        try b.setAsksFirst(b.items[0].id, false)
+        try a.setSharedHost("web", true)
+        #expect(try b.merge(a.data()) && a.merge(b.data()) == false)
+        #expect(b.sharedHosts == ["web"] && b.sharedFolders.isEmpty && !b.items[0].asksFirst && !a.items[0].asksFirst)
+        try b.setSharedHost("web", false)
+        _ = try a.merge(b.data())
+        #expect(a.sharedHosts.isEmpty)
+    }
+
     @Test func theStricterOfTwoDecisionsCounts() {
         let open = Share(folder: "a", isShared: true, changed: 5), closed = Share(folder: "a", isShared: false, changed: 5)
         #expect(Share.merged([open], [closed]) == [closed] && Share.merged([closed], [open]) == [closed])

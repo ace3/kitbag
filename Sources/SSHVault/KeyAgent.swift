@@ -37,6 +37,43 @@ public struct KeyAgent: Sendable {
     }
 }
 
+/// An ssh-agent for one use, with only the keys that use needs. It ends with `stop`, or by itself soon after the app is gone.
+public final class PrivateAgent: Sendable {
+    public let socket: String
+    private let folder: URL
+    /// The agent lives as long as the program it started, and that one as long as this stays open.
+    private let line: FileHandle
+
+    public init(with keys: [VaultItem], lifetime: Duration) async throws {
+        folder = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        socket = folder.appending(path: "agent").path
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-agent")
+        process.arguments = ["-a", socket, "/bin/cat"]
+        process.standardInput = pipe
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        line = pipe.fileHandleForWriting
+        _ = fcntl(line.fileDescriptor, F_SETFD, FD_CLOEXEC)
+        do {
+            try process.run()
+            for _ in 0..<100 where !FileManager.default.fileExists(atPath: socket) { try await Task.sleep(for: .milliseconds(20)) }
+            for key in keys { try await KeyAgent(socket: socket).add(key, lifetime: lifetime) }
+        } catch {
+            await stop()
+            throw error
+        }
+    }
+
+    public func stop() async {
+        // At once, because the agent itself takes some seconds to notice.
+        _ = try? await CommandRunner.run("/usr/bin/ssh-add", ["-q", "-D"], timeout: .seconds(3), environment: ["SSH_AUTH_SOCK": socket])
+        try? line.close()
+        try? FileManager.default.removeItem(at: folder)
+    }
+}
+
 /// The public keys, as files a `Host` can name. ssh reads one to know which key to ask the agent for.
 public enum PublicKeyFiles {
     public static func write(_ items: [VaultItem], to folder: URL) throws {

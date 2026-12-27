@@ -1,5 +1,6 @@
 import AgentAccess
 import AppKit
+import SSHRuntime
 @preconcurrency import LocalAuthentication
 import SSHVault
 import SwiftUI
@@ -35,6 +36,10 @@ final class AgentsModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let home: String
     @ObservationIgnored private let log: AgentLog
+
+    /// Looks up a host for a command, in the saved config.
+    @ObservationIgnored var findTarget: (String) async throws -> (RemoteTarget, keys: [VaultItem]) = { _ in throw AgentError("SSH Editor is still starting.") }
+    @ObservationIgnored var savedHosts: () -> Set<String> = { [] }
 
     init(vault: VaultModel, home: String, defaults: UserDefaults) {
         self.vault = vault
@@ -93,6 +98,11 @@ final class AgentsModel {
     /// macOS runs an app that was never moved out of Downloads from a place that changes each time.
     static var isInTemporaryPlace: Bool { Bundle.main.bundlePath.contains("/AppTranslocation/") }
 
+    func share(_ host: String, _ isShared: Bool) {
+        let vault = vault
+        if isShared { vault.prepareForSecrets { Task { await vault.setSharedHost(host, true) } } } else { Task { await vault.setSharedHost(host, false) } }
+    }
+
     // MARK: Asking
 
     private func showNext() {
@@ -128,24 +138,13 @@ final class AgentsModel {
         guard current?.id == approval.id, !isChecking else { return }
         isChecking = true
         Task {
-            let isUser = await isUserPresent()
+            let context = LAContext()
+            check = context
+            let isUser = await UserCheck.isPresent("allow what the agent asked for", context)
             guard current?.id == approval.id else { return }
             (check, isChecking) = (nil, false)
             if isUser { settle(approval.id, .allowed(remember: remember)) }
         }
-    }
-
-    static var hasTouchID: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) }
-
-    private func isUserPresent() async -> Bool {
-        #if DEBUG
-        // Tests with a throwaway home have no finger.
-        let environment = ProcessInfo.processInfo.environment
-        if environment["SSHEDITOR_HOME"] != nil, environment["SSHEDITOR_TOUCH"] == "yes" { return true }
-        #endif
-        let context = LAContext()
-        check = context
-        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "allow what the agent asked for")) ?? false
     }
 
     // MARK: Log
@@ -174,6 +173,13 @@ extension AgentsModel: nonisolated AgentHost {
         } onCancel: { Task { @MainActor in self.settle(approval.id, .unanswered) } }
     }
 
+    func hosts() async throws -> [String] {
+        let saved = savedHosts()
+        return vault.sharedHosts.filter(saved.contains)
+    }
+
+    func target(of host: String) async throws -> (RemoteTarget, keys: [VaultItem]) { try await findTarget(host) }
+
     func add(path: String, value: JSONValue) async throws {
         do { try await vault.addForAgent(path: path, value: value) } catch { throw AgentError(vault.explain(error)) }
     }
@@ -182,7 +188,7 @@ extension AgentsModel: nonisolated AgentHost {
         // An agent that keeps trying must not fill the screen.
         if let lastReminder, lastReminder.timeIntervalSinceNow > -300 { return }
         lastReminder = Date()
-        Reminders.show(title: "The vault is locked", text: "An agent that calls itself “\(client)” asked for a secret. Unlock the vault if you want to let it.")
+        Reminders.show(title: "The vault is locked", text: "An agent that calls itself “\(client)” asked for something. Unlock the vault if you want to let it.")
     }
 
     func log(_ entry: AgentLog.Entry) async {

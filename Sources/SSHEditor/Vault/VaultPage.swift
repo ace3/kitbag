@@ -96,7 +96,7 @@ private struct OpenVault: View {
 
     var body: some View {
         @Bindable var vault = vault
-        let missing = vault.items.count { !vault.available.contains($0.fingerprint) }
+        let missing = vault.items.count { !$0.asksFirst && !vault.available.contains($0.fingerprint) }
         OptionGroup(title: "Unlocked") {
             if !vault.hasAgent {
                 Label("ssh-agent doesn’t answer, so ssh can’t use these keys.", systemImage: "exclamationmark.triangle").frame(maxWidth: .infinity, alignment: .leading).optionRow(isLast: false)
@@ -152,7 +152,7 @@ private struct VaultKeyCard: View {
                 Image(systemName: "key.fill").font(.system(size: 15)).foregroundStyle(isAvailable ? Color.green : .secondary).frame(width: 20).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.name).font(.headline)
-                    Text([item.type, item.passphrase == nil ? nil : "Has a passphrase, which the vault knows", isAvailable ? "Available to ssh" : "Not available to ssh"].compactMap { $0 }.joined(separator: " · "))
+                    Text([item.type, item.passphrase == nil ? nil : "Has a passphrase, which the vault knows", item.asksFirst ? "Used only after you approve" : isAvailable ? "Available to ssh" : "Not available to ssh"].compactMap { $0 }.joined(separator: " · "))
                     Text(item.fingerprint).font(.caption.monospaced()).foregroundStyle(.secondary)
                     Text(hosts.isEmpty ? "No host uses this key." : "Used by \(hosts.map(\.alias).joined(separator: ", "))").foregroundStyle(.secondary)
                     HStack(spacing: 12) {
@@ -164,6 +164,11 @@ private struct VaultKeyCard: View {
                         Button("Delete…") { isDeleting = true }
                     }
                     .buttonStyle(.link)
+                    Toggle("Ask before each use", isOn: Binding { item.asksFirst } set: { asksFirst in
+                        if asksFirst { vault.prepareForSecrets { Task { await vault.setAsksFirst(item, true) } } } else { Task { await vault.setAsksFirst(item, false) } }
+                    })
+                    .toggleStyle(.checkbox)
+                    .help("The key is never given to ssh-agent. Other programs, such as a terminal or git, can’t use it.")
                 }
                 .font(.callout)
                 .textSelection(.enabled)

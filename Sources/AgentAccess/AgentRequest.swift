@@ -97,6 +97,8 @@ public enum AgentRequest: Sendable, Equatable {
     case read(SecretReference)
     /// The fields named in `random` get values the agent never sees.
     case add(path: String, value: JSONValue, random: [String])
+    case listHosts
+    case runOnHost(name: String, line: String)
 
     public static let maximumCommand = 8 * 1024
 
@@ -106,6 +108,8 @@ public enum AgentRequest: Sendable, Equatable {
         case "run_command": ["command", "directory", "secrets"]
         case "read_secret": ["secret"]
         case "add_secret": ["path", "fields", "random_fields"]
+        case "list_hosts": []
+        case "run_on_host": ["host", "command"]
         default: throw AgentError("There is no tool called “\(Shown.name(tool))”.")
         }
         if let other = arguments.fields?.first(where: { !known.contains($0.name) }) { throw AgentError("\(tool) has no argument “\(Shown.name(other.name))”.") }
@@ -114,11 +118,18 @@ public enum AgentRequest: Sendable, Equatable {
             return text
         }
 
-        switch tool {
-        case "run_command":
+        func command() throws -> String {
             let line = try text("command")
             guard line.utf8.count <= Self.maximumCommand else { throw AgentError("The command is too long to be checked by a person. Put it in a script file and run that.") }
             guard !Shown.hasHiddenCharacters(line) else { throw AgentError("The command has invisible or control characters. Write it without them.") }
+            return line
+        }
+
+        switch tool {
+        case "list_hosts": self = .listHosts
+        case "run_on_host": self = .runOnHost(name: try text("host"), line: try command())
+        case "run_command":
+            let line = try command()
             let folder = try text("directory")
             var isFolder: ObjCBool = false
             guard folder.hasPrefix("/"), let real = realpath(folder, nil) else { throw AgentError("“directory” has to be the full path of a folder that exists.") }

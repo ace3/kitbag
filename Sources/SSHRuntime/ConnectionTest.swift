@@ -28,6 +28,8 @@ public struct ConnectionTest: Sendable {
     let configPath: String?
     let ssh: String
     let reader: SSHSettingsReader
+    /// Added to ssh's own, such as an agent that has the key.
+    public var environment: [String: String] = [:]
 
     /// Without a path, ssh uses the user's own config as always.
     public init(configPath: String? = nil) { self.init(configPath: configPath, ssh: "/usr/bin/ssh") }
@@ -39,7 +41,7 @@ public struct ConnectionTest: Sendable {
         reader = SSHSettingsReader()
     }
 
-    private func settings(_ name: String) async throws -> EffectiveSettings {
+    func settings(_ name: String) async throws -> EffectiveSettings {
         if let configPath { try await reader.settings(for: name, configPath: configPath) } else { try await reader.currentSettings(for: name) }
     }
 
@@ -115,7 +117,7 @@ public struct ConnectionTest: Sendable {
 
         let start = ContinuousClock.now
         do {
-            let result = try await CommandRunner.run(ssh, arguments(target), timeout: .seconds(30))
+            let result = try await CommandRunner.run(ssh, arguments(target), timeout: .seconds(30), environment: environment)
             hops[index].steps += Self.steps(result, through: isCloudflare ? "cloudflared" : target.through ?? settings["proxyjump"]?.first)
             if !hops[index].isFailed { hops[index].duration = ContinuousClock.now - start }
         } catch CommandError.timedOut {
@@ -125,19 +127,23 @@ public struct ConnectionTest: Sendable {
         }
     }
 
+    /// Asks nothing, accepts no new host key, and opens nothing besides the session.
+    static let quietOptions = [
+        "BatchMode=yes", "StrictHostKeyChecking=yes", "UpdateHostKeys=no", "ConnectTimeout=10", "ConnectionAttempts=1",
+        "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "PermitLocalCommand=no", "RemoteCommand=none", "RequestTTY=no",
+        "ControlMaster=no", "ControlPath=none", "SessionType=default",
+    ]
+
+    /// A port is only understood in the URL form.
+    static func destination(_ name: String) -> String { name.contains(":") && !name.hasPrefix("ssh://") ? "ssh://\(name)" : name }
+
     func arguments(_ target: Target) -> [String] {
         // The first value wins, so these come before anything the config says. `LogLevel` instead of `-v`,
         // which would also make the jump hosts' ssh talk.
-        let options = [
-            "LogLevel=DEBUG1", "BatchMode=yes", "StrictHostKeyChecking=yes", "UpdateHostKeys=no", "ConnectTimeout=10", "ConnectionAttempts=1",
-            "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "PermitLocalCommand=no", "RemoteCommand=none", "RequestTTY=no",
-            "ControlMaster=no", "ControlPath=none", "SessionType=default",
-        ]
+        let options = ["LogLevel=DEBUG1"] + Self.quietOptions
         var arguments = (configPath.map { ["-F", $0] } ?? []) + options.flatMap { ["-o", $0] }
         if let through = target.through { arguments += ["-J", through] }
-        // A port is only understood in the URL form.
-        let destination = target.name.contains(":") && !target.name.hasPrefix("ssh://") ? "ssh://\(target.name)" : target.name
-        return arguments + ["--", destination, "true"]
+        return arguments + ["--", Self.destination(target.name), "true"]
     }
 
     static func accessStep(_ status: AccessStatus, _ hostname: String) -> (Step, signIn: String?) {

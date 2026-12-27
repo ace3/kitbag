@@ -1,4 +1,5 @@
 import Foundation
+import SSHRuntime
 import SSHVault
 
 /// What a person is asked to allow.
@@ -7,6 +8,8 @@ public struct Approval: Sendable, Identifiable {
         case run(AgentRequest.Command)
         case read(SecretReference)
         case add(path: String, given: [String], random: [String])
+        /// `keys`: the vault's keys it signs in with.
+        case runOnHost(RemoteTarget, line: String, keys: [String])
     }
 
     public let id = UUID()
@@ -35,6 +38,10 @@ public protocol AgentHost: Sendable {
     func add(path: String, value: JSONValue) async throws
     /// An agent found the vault locked.
     func wantsUnlock(client: String) async
+    /// The shared ones that are in the config.
+    func hosts() async throws -> [String]
+    /// Where ssh would go now, and the vault's keys it needs. Throws an `AgentError` if the user has to look at something first.
+    func target(of host: String) async throws -> (RemoteTarget, keys: [VaultItem])
     func log(_ entry: AgentLog.Entry) async
 }
 
@@ -56,7 +63,12 @@ public actor AgentService {
     private let host: any AgentHost
     private let home: String
     private let clock = ContinuousClock()
-    private var remembered: [AgentRequest.Command: ContinuousClock.Instant] = [:]
+    /// What was approved, exactly.
+    private enum Remembered: Hashable {
+        case command(AgentRequest.Command)
+        case onHost(String, line: String, digest: String, keys: [String])
+    }
+    private var remembered: [Remembered: ContinuousClock.Instant] = [:]
     private var denied: [String: ContinuousClock.Instant] = [:]
     private var waiting = 0
 
@@ -132,28 +144,67 @@ public actor AgentService {
                 return try command.variables.map { ($0.name, try value($0.secret, of: secret(at: $0.secret.path, in: shared))) }
             }
             _ = try await values(&entry)
-            var outcome = AgentLog.Outcome.approved, isToRemember = false
-            if let until = remembered[command], until > clock.now {
-                outcome = .remembered
-            } else {
-                try await ask(.run(command), client, key: "run \(command.folder)\n\(command.line)\n\(command.variables)", &entry) { isToRemember = true }
-            }
-            entry.outcome = .refused
+            let answer = try await askUnlessRemembered(.command(command), .run(command), client, key: "run \(command.folder)\n\(command.line)\n\(command.variables)", &entry)
             let current = try await values(&entry)
-            // Only now: if the vault was locked while the question was open, that ended the approval.
-            if isToRemember { remembered[command] = clock.now + Self.rememberedFor }
-            entry.outcome = outcome
-            return try await run(command, current, &entry)
+            keep(answer, .command(command), &entry)
+            var environment = ShellRunner.baseEnvironment(home: home)
+            for (name, value) in current { environment[name] = value.plainText }
+            return try await run(["/bin/zsh", "-l", "-c", command.line], in: command.folder, environment, hiding: current.map(\.value), &entry)
+
+        case .listHosts:
+            _ = try await openVault(client, &entry)
+            let hosts = try await host.hosts()
+            entry.outcome = .answered
+            return hosts.isEmpty ? "No servers are shared with agents. The user can share one in SSH Editor, on the Agents page." : JSONValue.object([.init("hosts", .array(hosts.map(JSONValue.string)))]).pretty
+
+        case .runOnHost(let name, let line):
+            func find(_ entry: inout AgentLog.Entry) async throws -> (RemoteTarget, keys: [VaultItem]) {
+                _ = try await openVault(client, &entry)
+                guard try await host.hosts().contains(name) else { throw AgentError("No server called “\(Shown.name(name))” is shared with agents. list_hosts shows those that are.") }
+                return try await host.target(of: name)
+            }
+            let (target, keys) = try await find(&entry), names = keys.map(\.name)
+            let request = Remembered.onHost(name, line: line, digest: target.digest, keys: names)
+            let answer = try await askUnlessRemembered(request, .runOnHost(target, line: line, keys: names), client, key: "host \(name)\n\(line)", &entry)
+            let (current, currentKeys) = try await find(&entry)
+            // What the person saw has to be what happens.
+            guard current == target, currentKeys.map(\.name) == names else { throw AgentError("How ssh reaches “\(name)” changed while the user was asked. Try again.") }
+            keep(answer, request, &entry)
+            return try await run(on: current, line, currentKeys, &entry)
         }
     }
 
-    private func run(_ command: AgentRequest.Command, _ values: [(name: String, value: JSONValue)], _ entry: inout AgentLog.Entry) async throws -> String {
+    /// Returns what goes in the log, and whether to remember the approval.
+    private func askUnlessRemembered(_ request: Remembered, _ kind: Approval.Kind, _ client: String, key: String, _ entry: inout AgentLog.Entry) async throws -> (outcome: AgentLog.Outcome, isToRemember: Bool) {
+        if let until = remembered[request], until > clock.now { return (.remembered, false) }
+        var isToRemember = false
+        try await ask(kind, client, key: key, &entry) { isToRemember = true }
+        entry.outcome = .refused
+        return (.approved, isToRemember)
+    }
+
+    /// After looking everything up again: if the vault was locked while the question was open, that ended the approval.
+    private func keep(_ answer: (outcome: AgentLog.Outcome, isToRemember: Bool), _ request: Remembered, _ entry: inout AgentLog.Entry) {
+        if answer.isToRemember { remembered[request] = clock.now + Self.rememberedFor }
+        entry.outcome = answer.outcome
+    }
+
+    private func run(on target: RemoteTarget, _ line: String, _ keys: [VaultItem], _ entry: inout AgentLog.Entry) async throws -> String {
         var environment = ShellRunner.baseEnvironment(home: home)
-        for (name, value) in values { environment[name] = value.plainText }
+        // Nobody is there to answer a window that asks for a passphrase.
+        environment["SSH_ASKPASS_REQUIRE"] = "never"
+        let agent = keys.isEmpty ? nil : try await PrivateAgent(with: keys, lifetime: Self.commandTimeout + .seconds(60))
+        let result: Result<String, Error>
+        do { result = .success(try await run(target.arguments(running: line, agent: agent?.socket), in: home, environment, hiding: [], &entry)) } catch { result = .failure(error) }
+        await agent?.stop()
+        return try result.get()
+    }
+
+    private func run(_ arguments: [String], in folder: String, _ environment: [String: String], hiding values: [JSONValue], _ entry: inout AgentLog.Entry) async throws -> String {
         var started = entry
         started.detail = "Started"
         await host.log(started)
-        let result = try await ShellRunner.run(command.line, in: command.folder, environment: environment, timeout: Self.commandTimeout)
+        let result = try await ShellRunner.run(arguments, in: folder, environment: environment, timeout: Self.commandTimeout)
         let end = switch result.end {
         case .exited(let code): "Exit code \(code)"
         case .signal(let number): "Ended by signal \(number)"
@@ -162,7 +213,7 @@ public actor AgentService {
         }
         entry.detail = end
         // Hidden before anything is cut, so that no half of a value is left at the edge.
-        let output = Redactor(values.map(\.value)).hide(in: String(decoding: result.output, as: UTF8.self))
+        let output = Redactor(values).hide(in: String(decoding: result.output, as: UTF8.self))
         return "\(end)\n\n\(Self.shortened(output, isCut: result.isCut))"
     }
 
@@ -241,7 +292,8 @@ public actor AgentService {
 extension AgentLog.Entry {
     mutating func describe(_ request: AgentRequest) {
         switch request {
-        case .list: break
+        case .list, .listHosts: break
+        case .runOnHost(let name, let line): (host, command) = (Shown.name(name), line)
         case .run(let run): (command, folder, secrets) = (run.line, run.folder, run.variables.map { "\($0.name) ← \($0.secret)" })
         case .read(let reference): secrets = [reference.description]
         case .add(let path, _, _): secrets = [path]

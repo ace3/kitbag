@@ -127,8 +127,8 @@ public final class MCPServer: @unchecked Sendable {
     private static let caching = [JSONValue.Field("ttlMs", .number("3600000")), .init("cacheScope", .string("private"))]
 
     static let instructions = """
-    Secrets the user keeps in SSH Editor, on this Mac. Use run_command to run a program with secrets in its environment variables; you don't see the values, and they are hidden in the output. \
-    The user has to approve each use on screen, so ask for one only when you need it, and tell them what it is for. Never try to print, encode or save a secret's value.
+    Secrets and servers the user keeps in SSH Editor, on this Mac. Use run_command to run a program with secrets in its environment variables; you don't see the values, and they are hidden in the output. Use run_on_host to run a command on one of the user's servers over ssh. \
+    The user has to approve each use on screen, so ask only when you need to, and tell them what it is for. Never try to print, encode or save a secret's value.
     """
 
     /// Written as JSON because that is what they are.
@@ -159,7 +159,18 @@ public final class MCPServer: @unchecked Sendable {
          "fields": {"type": "object", "description": "Names and values you already know, for example {\\"user\\": \\"app\\"}"},
          "random_fields": {"type": "array", "items": {"type": "string"}, "description": "Names of fields to fill with random values, for example [\\"password\\"]"}},
          "required": ["path"], "additionalProperties": false},
-       "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}}
+       "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}},
+      {"name": "list_hosts", "title": "List servers",
+       "description": "Lists the names of the servers the user shares with agents, for run_on_host. Needs no approval.",
+       "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+       "annotations": {"readOnlyHint": true, "openWorldHint": false}},
+      {"name": "run_on_host", "title": "Run a command on a server",
+       "description": "Runs one command on a shared server over ssh, and returns its exit code and output. The user sees the command and the server and approves it first, which can take up to 2 minutes. There is no terminal and no input, so don't start interactive programs, and pass options such as -y. After 10 minutes the connection is closed, but the command may go on running on the server. Exit code 255 usually means that ssh couldn't connect.",
+       "inputSchema": {"type": "object", "properties": {
+         "host": {"type": "string", "description": "A name from list_hosts"},
+         "command": {"type": "string", "description": "The command for the server's shell. Keep it short enough to be read by the user."}},
+         "required": ["host", "command"], "additionalProperties": false},
+       "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}}
     ]
     """)
 

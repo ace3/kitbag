@@ -29,10 +29,15 @@ public enum ShellRunner {
     public static func endAll() { running.withLock { $0.forEach { kill(-$0, SIGKILL) } } }
 
     public static func run(_ line: String, in folder: String, environment: [String: String], timeout: Duration) async throws -> Result {
+        try await run(["/bin/zsh", "-l", "-c", line], in: folder, environment: environment, timeout: timeout)
+    }
+
+    /// The same for a program with its arguments, without a shell.
+    public static func run(_ arguments: [String], in folder: String, environment: [String: String], timeout: Duration) async throws -> Result {
         let isCancelled = Flag()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                Thread.detachNewThread { continuation.resume(with: Swift.Result { try runBlocking(line, folder, environment, timeout, isCancelled) }) }
+                Thread.detachNewThread { continuation.resume(with: Swift.Result { try runBlocking(arguments, folder, environment, timeout, isCancelled) }) }
             }
         } onCancel: { isCancelled.raise() }
     }
@@ -45,7 +50,7 @@ public enum ShellRunner {
         return result
     }
 
-    private static func runBlocking(_ line: String, _ folder: String, _ environment: [String: String], _ timeout: Duration, _ isCancelled: Flag) throws -> Result {
+    private static func runBlocking(_ command: [String], _ folder: String, _ environment: [String: String], _ timeout: Duration, _ isCancelled: Flag) throws -> Result {
         var pipes: [Int32] = [0, 0]
         guard pipe(&pipes) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         let (reading, writing) = (pipes[0], pipes[1])
@@ -75,8 +80,8 @@ public enum ShellRunner {
             pointers.append(nil)
             return pointers
         }
-        let arguments = copied(["/bin/zsh", "-l", "-c", line]), variables = copied(environment.map { "\($0.key)=\($0.value)" })
-        let status = posix_spawn(&spawned, "/bin/zsh", &actions, &attributes, arguments, variables)
+        let arguments = copied(command), variables = copied(environment.map { "\($0.key)=\($0.value)" })
+        let status = posix_spawn(&spawned, command[0], &actions, &attributes, arguments, variables)
         for pointer in variables { if let pointer { memset(pointer, 0, strlen(pointer)); free(pointer) } }
         arguments.forEach { free($0) }
         close(writing)

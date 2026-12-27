@@ -23,6 +23,6 @@ let package = Package(
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
         .testTarget(name: "SSHRuntimeTests", dependencies: ["SSHRuntime", "SSHConfigKit"]),
         .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"]),
-        .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHVault"]),
+        .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHRuntime", "SSHVault"]),
     ]
 )

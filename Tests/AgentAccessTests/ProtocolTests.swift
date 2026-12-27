@@ -55,7 +55,7 @@ private actor Calls {
         #expect(answers[1]["result"]?["protocolVersion"] == .string("2025-06-18"))
         #expect(answers[1]["result"]?["resultType"] == nil)
         guard case .array(let tools)? = answers[2]["result"]?["tools"] else { Issue.record("no tools"); return }
-        #expect(tools.map { $0["name"] } == ["list_secrets", "run_command", "read_secret", "add_secret"].map(JSONValue.string))
+        #expect(tools.map { $0["name"] } == ["list_secrets", "run_command", "read_secret", "add_secret", "list_hosts", "run_on_host"].map(JSONValue.string))
         #expect(answers[2]["id"] == .string("two"))
         #expect(answers[3].compact == #"{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"done"}],"isError":false}}"#)
         #expect(await calls.all == ["claude-code|list_secrets|{}"])

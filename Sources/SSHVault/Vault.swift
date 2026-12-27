@@ -17,6 +17,9 @@ public struct VaultItem: Codable, Hashable, Sendable, Identifiable {
     var modified: Int64
     /// Kept so that other Macs delete it too.
     var isDeleted = false
+    var isGuarded: Bool?
+    /// Only used after the user approved it, one time each. Such a key never goes to the Mac's ssh-agent.
+    public var asksFirst: Bool { isGuarded == true }
 
     public var type: String {
         switch publicKey.split(separator: " ").first ?? "" {
@@ -51,6 +54,8 @@ public struct Vault: Sendable {
         var secrets: [Secret]?
         /// Folders agents may see. In here, because a program running as the user can edit the app's settings.
         var shares: [Share]?
+        /// Hosts agents may ask to use, by the name in the config.
+        var hosts: [Share]?
         /// The vault key from before the last password change, until the change has reached the cloud.
         var previousKey: Data?
 
@@ -59,6 +64,7 @@ public struct Vault: Sendable {
             items = Vault.merged(items, other.items)
             if secrets != nil || other.secrets != nil { secrets = Vault.merged(secrets ?? [], other.secrets ?? []) }
             if shares != nil || other.shares != nil { shares = Share.merged(shares ?? [], other.shares ?? []) }
+            if hosts != nil || other.hosts != nil { hosts = Share.merged(hosts ?? [], other.hosts ?? []) }
         }
     }
 
@@ -130,6 +136,14 @@ public struct Vault: Sendable {
         try seal()
     }
 
+    var allHostShares: [Share] { contents.hosts ?? [] }
+
+    mutating func setHostShares(_ hosts: [Share]) throws {
+        try raiseFormat(to: VaultFile.secretsFormat)
+        contents.hosts = hosts
+        try seal()
+    }
+
     private mutating func raiseFormat(to format: Int) throws {
         guard file.format < format else { return }
         file.format = format
@@ -194,6 +208,13 @@ public struct Vault: Sendable {
         }
     }
 
+    /// In the newer format, because the app before 1.2 would drop the mark and hand the key to ssh-agent.
+    public mutating func setAsksFirst(_ id: UUID, _ asksFirst: Bool) throws {
+        guard let item = items.first(where: { $0.id == id }), item.asksFirst != asksFirst else { return }
+        try raiseFormat(to: VaultFile.secretsFormat)
+        try change(id) { $0.isGuarded = asksFirst }
+    }
+
     private mutating func change(_ id: UUID, _ edit: (inout VaultItem) -> Void) throws {
         guard let index = contents.items.firstIndex(where: { $0.id == id }) else { return }
         edit(&contents.items[index])
@@ -232,7 +253,7 @@ public struct Vault: Sendable {
         if contents != before || hasNewHeader { try seal() }
         var same = theirs
         same.take(Contents(items: []))
-        return contents.items != same.items || allSecrets != same.secrets ?? [] || allShares != same.shares ?? [] || other.wrappedKey != file.wrappedKey
+        return contents.items != same.items || allSecrets != same.secrets ?? [] || allShares != same.shares ?? [] || allHostShares != same.hosts ?? [] || other.wrappedKey != file.wrappedKey
     }
 
     /// Moves everything here into another copy or another vault, which stays what it is.

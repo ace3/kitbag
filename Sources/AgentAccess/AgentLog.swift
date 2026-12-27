@@ -15,6 +15,8 @@ public struct AgentLog: Sendable {
         public var tool: String
         public var command: String?
         public var folder: String?
+        /// The server it ran on.
+        public var host: String?
         public var secrets: [String] = []
         public var outcome: Outcome
         /// How the command ended, or why it was refused.

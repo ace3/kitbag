@@ -1,4 +1,5 @@
 import Foundation
+import SSHRuntime
 import Testing
 @testable import AgentAccess
 @testable import SSHVault
@@ -49,6 +50,11 @@ actor TestHost: AgentHost {
     }
     func add(path: String, value: JSONValue) throws { try stored.addSecret(at: path, value) }
     func wantsUnlock(client: String) { unlockWishes += 1 }
+    private var config: String?
+    private var keys: [VaultItem] = []
+    func serve(_ config: String, _ keys: [VaultItem]) { (self.config, self.keys) = (config, keys) }
+    func hosts() -> [String] { stored.sharedHosts }
+    func target(of host: String) async throws -> (RemoteTarget, keys: [VaultItem]) { (try await RemoteTarget.find(host, configPath: config, home: "/h"), keys) }
     func log(_ entry: AgentLog.Entry) {
         entries.removeAll { $0.id == entry.id }
         entries.append(entry)

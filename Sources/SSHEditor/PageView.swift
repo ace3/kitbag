@@ -39,6 +39,7 @@ struct PageView: View {
                 case .keys, .tunnels: RefreshButton(model: model)
                 case .vault: VaultButtons(model: model)
                 case .secrets: SecretButtons(model: model)
+                case .agents: EmptyView()
                 case .doctor: CheckAgainButton(model: model)
                 }
             }
@@ -59,6 +60,7 @@ struct PageView: View {
                 case .keys: KeysPage(model: model)
                 case .vault: VaultPage(model: model)
                 case .secrets: SecretsPage(model: model)
+                case .agents: AgentsPage(model: model)
                 case .tunnels: TunnelsPage(model: model)
                 case .doctor: DoctorPage(model: model)
                 }

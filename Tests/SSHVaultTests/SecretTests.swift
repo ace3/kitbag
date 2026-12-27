@@ -238,6 +238,38 @@ private func opensInVersion1(_ vault: Vault) throws -> Bool {
     }
 }
 
+@Suite struct Sharing {
+    @Test func foldersAndReadableSecrets() throws {
+        var a = try makeVault()
+        #expect(throws: VaultError.invalidPath) { try a.setShared("", true) }
+        try a.setShared("never", false)
+        #expect(!a.holdsSecrets && a.sharedFolders.isEmpty)
+        try a.setShared("myapp/staging", true)
+        #expect(a.holdsSecrets)
+        let id = try a.addSecret(at: "myapp/staging/db", .object([]))
+        #expect(!a.secrets[0].isReadableByAgents)
+        var b = a
+        try b.setReadableByAgents(id, true)
+        try b.setSecret(id, to: json(#"{"n":1}"#))
+        try b.setShared("myapp/staging", false)
+        try b.setShared("other", true)
+        let isNews = try a.merge(b.data())
+        #expect(!isNews)
+        #expect(a.sharedFolders == ["other"] && b.sharedFolders == ["other"])
+        #expect(a.secrets == b.secrets && a.secrets[0].isReadableByAgents)
+        let opened = try Vault(data: a.data(), password: password)
+        #expect(opened.sharedFolders == ["other"] && opened.secrets[0].isReadableByAgents)
+        // Neither shows in the file.
+        #expect(!String(decoding: try a.data(), as: UTF8.self).contains("other"))
+    }
+
+    @Test func theStricterOfTwoDecisionsCounts() {
+        let open = Share(folder: "a", isShared: true, changed: 5), closed = Share(folder: "a", isShared: false, changed: 5)
+        #expect(Share.merged([open], [closed]) == [closed] && Share.merged([closed], [open]) == [closed])
+        #expect(Share.merged([closed], [Share(folder: "a", isShared: true, changed: 6)]).first?.isShared == true)
+    }
+}
+
 private struct Numbers: RandomNumberGenerator {
     var state: UInt64
     mutating func next() -> UInt64 {

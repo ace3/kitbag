@@ -10,6 +10,7 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 - **Tests each hop.** You see whether the jump host, the host key or the login is the problem.
 - **Encrypted key vault.** Private keys live in one encrypted file. Unlocking it lends them to macOS's `ssh-agent`, so they work in every program. It can sync through Dropbox, iCloud Drive or an S3 bucket.
 - **Secrets.** The same vault keeps passwords, tokens and other values as JSON, at paths such as `myapp/staging/db`, with their last 10 versions. It imports `.env` files, JSON, and what HashiCorp Vault's `vault kv get -format=json` prints.
+- **AI agents (experimental).** Claude Code, Codex and other MCP agents can run commands with secrets they never see. You choose what they know about, and approve each use with Touch ID. Off by default.
 - **Also:** known hosts, key files, port forwarding, a history for each host, a list of Cloudflare tunnels, and a Doctor that finds common config mistakes.
 
 ## Install
@@ -30,7 +31,7 @@ shasum -a 256 -c SSH-Editor.zip.sha256
 
 ## Guide
 
-**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the key vault, secrets and sync.
+**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the key vault, secrets, AI agents and sync.
 
 ## Privacy
 

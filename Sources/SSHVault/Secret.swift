@@ -28,7 +28,11 @@ public struct Secret: Codable, Hashable, Sendable, Identifiable {
     var isDeleted = false
     /// Oldest first. Empty once deleted.
     var versions: [Version]
+    /// Whether an agent may be given the value itself, and when that was decided.
+    var mayBeRead: Bool?
+    var mayBeReadSince: Int64?
 
+    public var isReadableByAgents: Bool { mayBeRead == true }
     /// The latest first.
     public var history: [Version] { versions.reversed() }
     public var value: JSONValue { versions.last?.value ?? .object([]) }
@@ -54,6 +58,10 @@ public struct Secret: Codable, Hashable, Sendable, Identifiable {
         // A deleted one has no path to offer, however late it was moved.
         if (other.path.isEmpty ? 0 : 1, other.moved, other.path) > (path.isEmpty ? 0 : 1, moved, path) { (result.moved, result.path) = (other.moved, other.path) }
         if (other.changed, other.isDeleted ? 1 : 0) > (changed, isDeleted ? 1 : 0) { (result.changed, result.isDeleted) = (other.changed, other.isDeleted) }
+        // Of two decisions at the same moment, the stricter one.
+        if (other.mayBeReadSince ?? 0, other.mayBeRead == true ? 0 : 1) > (mayBeReadSince ?? 0, mayBeRead == true ? 0 : 1) {
+            (result.mayBeRead, result.mayBeReadSince) = (other.mayBeRead, other.mayBeReadSince)
+        }
         if result.isDeleted {
             result.erase()
         } else {
@@ -103,6 +111,14 @@ extension Vault {
             guard secret.path != path else { return }
             secret.moved = max(Self.now(), secret.moved + 1)
             secret.path = path
+        }
+    }
+
+    public mutating func setReadableByAgents(_ id: UUID, _ isReadable: Bool) throws {
+        try changeSecret(id) { secret in
+            guard secret.isReadableByAgents != isReadable else { return }
+            secret.mayBeRead = isReadable
+            secret.mayBeReadSince = max(Self.now(), (secret.mayBeReadSince ?? 0) + 1)
         }
     }
 

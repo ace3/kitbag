@@ -14,16 +14,19 @@ config=release
 arch=()
 [[ " $* " == *" --package "* ]] && arch=(--arch arm64 --arch x86_64)
 swift build -c $config $arch --product SSHEditor
+swift build -c $config $arch --product ssheditor-mcp
 
 app="build/SSH Editor.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$(swift build -c $config $arch --show-bin-path)/SSHEditor" "$app/Contents/MacOS/SSHEditor"
+products=$(swift build -c $config $arch --show-bin-path)
+cp "$products/SSHEditor" "$products/ssheditor-mcp" "$app/Contents/MacOS/"
 # Debug symbols name the folder this was built in.
-[[ $config == release ]] && strip -S "$app/Contents/MacOS/SSHEditor"
+[[ $config == release ]] && strip -S "$app/Contents/MacOS/SSHEditor" "$app/Contents/MacOS/ssheditor-mcp"
 cp Info.plist "$app/Contents/Info.plist"
 cp LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
+codesign --force --sign "${SIGN_IDENTITY:--}" --identifier io.github.ace3.ssheditor.mcp "$app/Contents/MacOS/ssheditor-mcp"
 codesign --force --sign "${SIGN_IDENTITY:--}" "$app"
 echo "built $app"
 

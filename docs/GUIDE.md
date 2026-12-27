@@ -7,6 +7,7 @@
 - [Connect and test](#connect-and-test)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
+- [Let AI agents use secrets](#let-ai-agents-use-secrets)
 - [Sync the vault](#sync-the-vault)
 - [How the vault is encrypted](#how-the-vault-is-encrypted)
 - [Other pages](#other-pages)
@@ -127,6 +128,46 @@ If the path is already in the vault, the import becomes its new version. The fil
 
 The filter searches paths and field names, never values.
 
+## Let AI agents use secrets
+
+**This is experimental, and off until you turn it on.** Agents such as Claude Code and Codex can then run a command with your secrets without being given the values. SSH Editor runs the command, puts the secrets in its environment variables, hides them in the output, and asks you first.
+
+### Set it up
+
+1. Move SSH Editor to your Applications folder.
+2. On the **Agents** page, turn on **Let agents ask for secrets**. From now on the app stays in the menu bar when you close its window. The icon shows whether the vault is locked.
+3. Next to your agent, click **Copy Setup Command**. Run it once in a terminal, and start the agent again. Other agents that support MCP need this program as a stdio server: `SSH Editor.app/Contents/MacOS/ssheditor-mcp`.
+4. Click **Share a Folder** and choose one. Agents see nothing until you do.
+
+Codex gives up on a tool after 5 minutes. For longer commands, add `tool_timeout_sec = 900` under `[mcp_servers.ssh-editor]` in `~/.codex/config.toml`.
+
+### What agents can do
+
+| Tool | What it does | Do you have to approve? |
+|---|---|---|
+| `list_secrets` | Shows the names of secrets and fields in shared folders, never values | No |
+| `run_command` | Runs a command with secrets such as `DB_PASSWORD` from `myapp/staging/db#password` | Yes. You can remember the exact same request for 1 hour |
+| `read_secret` | Gives the agent a value | Yes, every time, and only for secrets you allowed it for |
+| `add_secret` | Adds a new secret to a shared folder, also with random passwords the agent doesn't see | Yes |
+
+Agents can't change or delete a secret. To let them read one, open it on the **Secrets** page and choose **Let Agents Read Its Values** from its menu. A value that was read becomes part of the conversation, which goes to the company that runs the agent.
+
+You approve with Touch ID or your Mac's password. A question that isn't answered within 2 minutes counts as no. While the vault is locked, agents get nothing, and a notification tells you that one asked.
+
+A command runs in `zsh` with no input, and is stopped after 10 minutes. When it ends, everything it started is stopped too.
+
+The log on the **Agents** page shows what was asked for and what you decided. It is kept for 90 days on this Mac, without values or output.
+
+### What this doesn't protect against
+
+It keeps values out of conversations and stops accidents. It doesn't stop a program that is out to get them:
+
+- **Read the command before you allow it.** It runs outside the agent's own sandbox, and with the secret it can do whatever you could.
+- **Hiding is not perfect.** SSH Editor hides values as they are and in common forms, such as base64. A command can disguise a value in other ways, write it to a file, or send it somewhere. Values shorter than 4 characters aren't hidden.
+- **Scripts can change.** You approve `./deploy.sh`, not what is in it. Your shell's startup files, such as `~/.zshenv`, also run and also see the secrets.
+- **Programs running as you can look.** While a command runs, other programs of your user can read its environment variables.
+- **The agent's name isn't checked.** Any program of your user can ask, and call itself what it wants.
+
 ## Sync the vault
 
 Only the encrypted vault file is synced. Your SSH config isn't.
@@ -178,7 +219,7 @@ Press ⌘, to open them.
 | ⌘O | Connect |
 | ⇧⌘C | Copy the ssh command |
 | ⌘D | Duplicate the host |
-| ⌘1 to ⌘7 | Hosts, Known Hosts, Keys, Vault, Secrets, Tunnels, Doctor |
+| ⌘1 to ⌘8 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor |
 | ⌥⌘1, ⌥⌘2, … | Go to a group |
 | ⌥⌘←, ⌥⌘→ | Previous or next group |
 | ⌃⌘S | Show or hide the sidebar |

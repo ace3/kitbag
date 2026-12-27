@@ -1,3 +1,4 @@
+import AgentAccess
 import SSHVault
 import SwiftUI
 
@@ -143,6 +144,11 @@ private struct SecretActions: View {
             model.prompt = NamePrompt(title: "Move “\(secret.path)”", action: "Move", text: secret.path, example: "myapp/staging/db") { path in Task { await vault.move(secret, to: path) } }
         }
         Button("Copy as JSON") { SecretClipboard.copy(secret.value.pretty) }
+        if secret.isReadableByAgents {
+            Button("Stop Agents From Reading It") { Task { await vault.setReadableByAgents(secret, false) } }
+        } else if AgentService.isShared(secret.path, vault.sharedFolders) {
+            Button("Let Agents Read Its Values") { Task { await vault.setReadableByAgents(secret, true) } }
+        }
         Divider()
         Button("Delete…", role: .destructive) { isDeleting = true }
     }
@@ -181,6 +187,10 @@ private struct SecretPanel: View {
                     }
                     .textSelection(.enabled)
                     Spacer()
+                    if let secret, AgentService.isShared(secret.path, vault.sharedFolders) {
+                        Chip { Label(secret.isReadableByAgents ? "Agents can read" : "Shared", systemImage: SidebarPage.agents.symbol) }
+                            .help(secret.isReadableByAgents ? "Agents can ask to be given the values of this secret." : "Agents can see its name and ask to use it.")
+                    }
                     if let secret {
                         Menu { SecretActions(model: model, vault: vault, secret: secret, isDeleting: $isDeleting) } label: { Label("More", systemImage: "ellipsis").labelStyle(.iconOnly) }
                             .glassMenu(circle: true)

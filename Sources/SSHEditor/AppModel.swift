@@ -53,7 +53,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins
 
     var id: Self { self }
 
@@ -68,6 +68,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .tunnels: "Tunnels"
         case .doctor: "Doctor"
         case .terminal: "Terminal"
+        case .logins: "Passwords"
         }
     }
 
@@ -82,6 +83,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .tunnels: "cloud"
         case .doctor: "stethoscope"
         case .terminal: "apple.terminal"
+        case .logins: "person.badge.key"
         }
     }
 }
@@ -141,6 +143,8 @@ final class AppModel {
     var prompt: NamePrompt?
     let vault: VaultModel
     let agents: AgentsModel
+    let browser: BrowserModel
+    var isSettingUpChrome = false
     let terminals = TerminalsModel()
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
@@ -205,13 +209,21 @@ final class AppModel {
         isUserConfig = home == NSHomeDirectory()
         vault = VaultModel(home: home, defaults: defaults)
         agents = AgentsModel(vault: vault, home: home, defaults: defaults)
+        browser = BrowserModel(vault: vault, home: home, defaults: defaults)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
+        browser.showVault = { [weak self] in
+            self?.openWindow()
+            self?.page = .logins
+        }
         agents.savedHosts = { [weak self] in Set(self?.loaded?.config.aliases ?? []) }
         agents.findTarget = { [weak self] in
             guard let self else { throw AgentError("SSH Editor is quitting.") }
             return try await target(of: $0)
         }
     }
+
+    /// Agents and Chrome need the app while its window is closed.
+    var staysInMenuBar: Bool { agents.isOn || browser.isOn }
 
     // MARK: Loading
 

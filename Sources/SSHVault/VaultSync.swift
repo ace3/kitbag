@@ -152,9 +152,9 @@ extension Vault {
             var isNews = try merge(remote.data)
             for copy in remote.others {
                 // A copy from another vault, or a broken one, is not this vault's business.
-                let before = (items, secrets, sharedFolders + sharedHosts)
+                let before = (items, secrets, sharedFolders + sharedHosts, logins)
                 _ = try? merge(copy)
-                if (items, secrets, sharedFolders + sharedHosts) != before { isNews = true }
+                if (items, secrets, sharedFolders + sharedHosts, logins) != before { isNews = true }
             }
             if isNews {
                 do { try await store.write(data(), replacing: remote.version) } catch SyncError.changedMeanwhile { continue }

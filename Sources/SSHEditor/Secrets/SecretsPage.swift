@@ -428,20 +428,22 @@ struct SecretQuestions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .alert("Discard Your Changes to “\(vault.draft?.path ?? "")”?", isPresented: Binding { vault.afterDiscarding != nil } set: { if !$0 { vault.afterDiscarding = nil } }) {
-                Button("Discard", role: .destructive) { go(\.afterDiscarding) { vault.draft?.revert() } }
+                Button("Discard", role: .destructive) { vault.go(\.afterDiscarding) { vault.draft?.revert() } }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("They haven’t been saved to the vault.") }
             .alert("Update the Vault for Secrets?", isPresented: Binding { vault.afterUpgrading != nil } set: { if !$0 { vault.afterUpgrading = nil } }) {
-                Button("Continue") { go(\.afterUpgrading) {} }
+                Button("Continue") { vault.go(\.afterUpgrading) {} }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("Saving your first secret changes the vault’s file. SSH Editor 1.1 and older can’t open or sync it after that, so update your other Macs too. A copy of the file as it is now stays on this Mac.") }
     }
+}
 
+extension VaultModel {
     /// After this alert has closed, because the action may open another one.
-    private func go(_ action: ReferenceWritableKeyPath<VaultModel, (() -> Void)?>, first: () -> Void) {
-        let next = vault[keyPath: action]
+    func go(_ action: ReferenceWritableKeyPath<VaultModel, (() -> Void)?>, first: () -> Void) {
+        let next = self[keyPath: action]
         first()
-        vault[keyPath: action] = nil
+        self[keyPath: action] = nil
         Task {
             try? await Task.sleep(for: .milliseconds(100))
             next?()

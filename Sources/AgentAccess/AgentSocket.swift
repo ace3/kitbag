@@ -58,12 +58,21 @@ public enum AgentSocket {
 
     // MARK: The helper's side
 
+    public static func isAnswered(_ path: String) -> Bool {
+        guard let descriptor = try? make() else { return false }
+        defer { close(descriptor) }
+        return (try? withAddress(path) { connect(descriptor, $0, $1) }) == 0
+    }
+
     private final class Flag: @unchecked Sendable {
         private let lock = NSLock()
         private var isRaised = false
         var value: Bool { lock.withLock { isRaised } }
         func raise() { lock.withLock { isRaised = true } }
     }
+
+    /// Also when the app doesn't accept the caller.
+    public static let noAnswer = "SSH Editor stopped before it answered."
 
     public static func call(_ path: String, client: String, tool: String, arguments: JSONValue) async -> AgentService.Answer {
         let isCancelled = Flag()
@@ -82,7 +91,7 @@ public enum AgentSocket {
         guard (try? withAddress(path) { connect(descriptor, $0, $1) }) == 0 else { return problem(closed) }
         write(JSONValue.object([.init("client", .string(client)), .init("tool", .string(tool)), .init("arguments", arguments)]).compact, to: descriptor)
         guard let line = readLine(descriptor, isOver: { isCancelled.value }), let answer = try? JSONValue(parsing: line),
-              case .string(let text)? = answer["text"], case .bool(let isError)? = answer["isError"] else { return problem("SSH Editor stopped before it answered.") }
+              case .string(let text)? = answer["text"], case .bool(let isError)? = answer["isError"] else { return problem(noAnswer) }
         return .init(text: text, isError: isError)
     }
 }
@@ -94,13 +103,14 @@ public final class AgentListener: Sendable {
     private let path: String
 
     /// Replaces a socket left behind by an app that is gone.
-    public init(path: String, answer: @escaping MCPServer.Call) throws {
+    /// `accepts` can look closer at who is calling than whether it is this user.
+    public init(path: String, accepts: @escaping @Sendable (Int32) -> Bool = { _ in true }, answer: @escaping MCPServer.Call) throws {
         let folder = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
         let probe = try AgentSocket.make(), isTaken = try AgentSocket.withAddress(path) { connect(probe, $0, $1) } == 0
         close(probe)
-        guard !isTaken else { throw AgentError("Another copy of SSH Editor is already answering agents.") }
+        guard !isTaken else { throw AgentError("Another copy of SSH Editor is already running.") }
         unlink(path)
 
         let descriptor = try AgentSocket.make()
@@ -125,7 +135,7 @@ public final class AgentListener: Sendable {
                 guard waits[0].revents != 0 else { continue }
                 let connection = accept(descriptor, nil, nil)
                 guard connection >= 0 else { continue }
-                Thread.detachNewThread { Self.serve(connection, answer) }
+                Thread.detachNewThread { Self.serve(connection, accepts, answer) }
             }
             close(descriptor)
             close(stop)
@@ -147,11 +157,11 @@ public final class AgentListener: Sendable {
         }
     }
 
-    private static func serve(_ connection: Int32, _ answer: @escaping MCPServer.Call) {
+    private static func serve(_ connection: Int32, _ accepts: (Int32) -> Bool, _ answer: @escaping MCPServer.Call) {
         defer { close(connection) }
         AgentSocket.prepare(connection)
         var user = uid_t.max, group = gid_t.max
-        guard getpeereid(connection, &user, &group) == 0, user == getuid() else { return }
+        guard getpeereid(connection, &user, &group) == 0, user == getuid(), accepts(connection) else { return }
         let limit = ContinuousClock.now + .seconds(10)
         guard let line = AgentSocket.readLine(connection, isOver: { ContinuousClock.now > limit }), let request = try? JSONValue(parsing: line),
               case .string(let client)? = request["client"], case .string(let tool)? = request["tool"], let arguments = request["arguments"] else { return }

@@ -124,7 +124,7 @@ private struct OpenVault: View {
                 Text("Quitting SSH Editor keeps the keys usable until then.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Change Password…") { isChangingPassword = true }.buttonStyle(.link)
-                Button("Lock Now") { vault.leaveDraft { Task { await vault.lock() } } }.glassButton()
+                Button("Lock Now") { vault.leaveDraft { vault.leaveLogin { Task { await vault.lock() } } } }.glassButton()
             }
             .optionRow(isLast: true)
         }

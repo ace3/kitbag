@@ -28,7 +28,10 @@ struct AgentsPage: View {
                 if agents.isOn {
                     SetupGroup()
                     SharedFolders(model: model, vault: model.vault)
-                    if model.vault.phase == .unlocked { SharedHosts(model: model, vault: model.vault) }
+                    if model.vault.phase == .unlocked {
+                        SharedLogins(model: model, vault: model.vault)
+                        SharedHosts(model: model, vault: model.vault)
+                    }
                 }
                 AgentLogList(agents: agents)
             }
@@ -169,6 +172,38 @@ private struct SharedHosts: View {
                 .optionRow(isLast: true)
             }
             Text("Agents see only the names. They ask for one command at a time, and you see where ssh goes before it runs. To keep a key for such commands only, turn on “Ask before each use” for it on the Vault page.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct SharedLogins: View {
+    let model: AppModel
+    let vault: VaultModel
+
+    var body: some View {
+        let shared = vault.logins.filter(\.isShared), others = vault.logins.filter { !$0.isShared }
+        OptionGroup(title: "Shared logins") {
+            ForEach(shared) { login in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(login.content.title)
+                        Text(login.isReadableByAgents ? "\(login.agentName), agents may read its values" : login.agentName).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Stop Sharing") { Task { await vault.setLogin(login, shared: false) } }.glassButton().accessibilityLabel("Stop sharing \(login.content.title)")
+                }
+                .optionRow(isLast: false)
+            }
+            HStack {
+                Text(shared.isEmpty ? "Agents can’t use any login until you share one." : "").foregroundStyle(.secondary)
+                Spacer()
+                Menu("Share a Login") {
+                    ForEach(others) { login in Button(login.content.username.isEmpty ? login.content.title : "\(login.content.title) (\(login.content.username))") { Task { await vault.setLogin(login, shared: true) } } }
+                }
+                .glassMenu()
+                .disabled(others.isEmpty)
+            }
+            .optionRow(isLast: true)
         }
     }
 }

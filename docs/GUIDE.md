@@ -8,6 +8,8 @@
 - [Use the built-in terminal](#use-the-built-in-terminal)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
+- [Keep passwords in the vault](#keep-passwords-in-the-vault)
+- [Fill logins in Chrome](#fill-logins-in-chrome)
 - [Let AI agents use secrets and servers](#let-ai-agents-use-secrets-and-servers)
 - [Sync the vault](#sync-the-vault)
 - [How the vault is encrypted](#how-the-vault-is-encrypted)
@@ -141,6 +143,38 @@ If the path is already in the vault, the import becomes its new version. The fil
 
 The filter searches paths and field names, never values.
 
+## Keep passwords in the vault
+
+The **Passwords** page keeps logins for websites and apps in the same encrypted file: title, username, password, one-time codes, websites, notes and fields of your own.
+
+**Add one.** Click **New Login…**, fill it in and click **Save**. The dice next to the password makes a random one, with 8 to 64 characters.
+
+> **Your first login changes the vault's file.** SSH Editor 1.5 and older can't open or sync the vault after that, so update your other Macs too. The app asks first, and keeps the old file as `before-logins.json` next to the vault until you change the master password.
+
+**One-time codes.** When a site offers an authenticator app, choose to enter the key by hand and paste it into **Key**. An `otpauth://` address works too. SSH Editor then shows the current code. With the password and the code in one vault, someone who opens the vault has both. For your most important accounts, consider keeping the code somewhere else.
+
+**Fields of your own** are for a PIN, a recovery code or anything else. The lock decides whether a field is hidden until you click the eye.
+
+**Import.** Export a CSV file from 1Password, LastPass or Chrome and choose it with **Import…**. Logins that are already here are skipped. Columns the app doesn't know become fields. Delete the CSV file afterwards, because anyone can read it.
+
+The last 10 versions of each login are under **History**. The filter searches titles, usernames and websites.
+
+## Fill logins in Chrome
+
+1. On the **Passwords** page, click **Fill in Chrome…** and turn on the switch.
+2. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Show Folder in Finder** and drag the folder **Chrome Extension** onto that page. Pin SSH Editor in Chrome's toolbar.
+
+On a login page, click the extension or press ⇧⌘U, then click a login. It fills the username, the password or the one-time code, whichever the page asks for. You send the form yourself. **New login** saves one for the page you are on; leave the password empty to get a random one. If another extension already uses ⇧⌘U, set a shortcut at `chrome://extensions/shortcuts`.
+
+After an update of SSH Editor, click the reload arrow of the extension at `chrome://extensions`.
+
+**Next to 1Password or LastPass.** The extension runs only after your click. It adds no icons to web pages, never offers to save, and changes nothing in other password managers.
+
+**Which pages get a login.** A login for `github.com` is offered on `github.com` and pages below it such as `gist.github.com`, never on another site. It isn't offered on pages without `https`, unless you saved the website with `http://`. Parts of a page that come from another site aren't filled.
+
+**What reaches Chrome.** The extension sees titles and usernames for the page you opened it on, and a password only when you click its login. **Copy** goes through SSH Editor, which clears the clipboard after a minute. SSH Editor answers only its own helper, started by the real Google Chrome; other browsers don't work. While Chrome has an update waiting, it may be refused too, until you relaunch Chrome. Chrome itself, and other extensions you allowed on a site, can read what is typed into its pages.
+
 ## Let AI agents use secrets and servers
 
 **This is experimental, and off until you turn it on.** Agents such as Claude Code and Codex can then run a command with your secrets without being given the values. SSH Editor runs the command, puts the secrets in its environment variables, hides them in the output, and asks you first. Agents can also run commands on your servers, without getting a key.
@@ -150,7 +184,7 @@ The filter searches paths and field names, never values.
 1. Move SSH Editor to your Applications folder.
 2. On the **Agents** page, turn on **Let agents ask**. From now on the app stays in the menu bar when you close its window. The icon shows whether the vault is locked.
 3. Next to your agent, click **Copy Setup Command**. Run it once in a terminal, and start the agent again. Other agents that support MCP need this program as a stdio server: `SSH Editor.app/Contents/MacOS/ssheditor-mcp`.
-4. Click **Share a Folder** or **Share a Server** and choose one. Agents see nothing until you do.
+4. Click **Share a Folder**, **Share a Login** or **Share a Server** and choose one. Agents see nothing until you do.
 
 Codex gives up on a tool after 5 minutes. For longer commands, add `tool_timeout_sec = 900` under `[mcp_servers.ssh-editor]` in `~/.codex/config.toml`.
 
@@ -158,7 +192,7 @@ Codex gives up on a tool after 5 minutes. For longer commands, add `tool_timeout
 
 | Tool | What it does | Do you have to approve? |
 |---|---|---|
-| `list_secrets` | Shows the names of secrets and fields in shared folders, never values | No |
+| `list_secrets` | Shows the names of secrets and fields in shared folders, and of shared logins, never values | No |
 | `run_command` | Runs a command with secrets such as `DB_PASSWORD` from `myapp/staging/db#password` | Yes. You can remember the exact same request for 1 hour |
 | `read_secret` | Gives the agent a value | Yes, every time, and only for secrets you allowed it for |
 | `add_secret` | Adds a new secret to a shared folder, also with random passwords the agent doesn't see | Yes |
@@ -168,6 +202,8 @@ Codex gives up on a tool after 5 minutes. For longer commands, add `tool_timeout
 Agents can't change or delete a secret. To let them read one, open it on the **Secrets** page and choose **Let Agents Read Its Values** from its menu. A value that was read becomes part of the conversation, which goes to the company that runs the agent.
 
 You approve with Touch ID or your Mac's password. A question that isn't answered within 2 minutes counts as no. While the vault is locked, agents get nothing, and a notification tells you that one asked.
+
+A shared login has a name such as `login:github-3f2a`, and the fields `username`, `password` and `code`, plus your own. `code` is the one-time code of the moment the command starts. Agents can't add or change logins.
 
 A command runs in `zsh` with no input, and is stopped after 10 minutes. When it ends, everything it started is stopped too.
 
@@ -203,7 +239,7 @@ On the Vault page, click **Set Up…** and choose one:
 
 **On your other Mac,** open the Vault page and click **Open a Vault From Dropbox or S3…**. Choose the same place and enter the master password.
 
-The vault syncs when you unlock it, when you change it, and when you return to the app. If both Macs made changes, they are combined. If both changed the same key, the later change wins. If both changed the same secret, the later change becomes current and the other stays in its history.
+The vault syncs when you unlock it, when you change it, and when you return to the app. If both Macs made changes, they are combined. If both changed the same key, the later change wins. If both changed the same secret or login, the later change becomes current and the other stays in its history.
 
 **Changing the master password** makes the other Macs ask for the new one at their next sync. Older copies of the file, such as Dropbox's version history, still open with the old password. If the old password leaked, replace the keys on your servers too.
 
@@ -211,7 +247,7 @@ The vault syncs when you unlock it, when you change it, and when you return to t
 
 - The file is `~/Library/Application Support/SSH Editor/Vault/vault.json`.
 - The master password goes through PBKDF2-HMAC-SHA256 with 1,000,000 rounds and a random salt.
-- The result unlocks a random 256-bit key, which encrypts everything else with AES-256-GCM: key names, private keys, passphrases, public keys, and the paths, fields and old versions of secrets. A file that was changed or damaged is refused.
+- The result unlocks a random 256-bit key, which encrypts everything else with AES-256-GCM: key names, private keys, passphrases, public keys, the paths, fields and old versions of secrets, and everything in logins. A file that was changed or damaged is refused.
 - Readable to anyone who has the file: a random vault ID, the file format, the salt, the number of rounds, and when the password was last changed.
 - Private keys go to `ssh-agent` through a pipe and aren't written to disk unencrypted. Public keys are plain files in `~/.ssh/vault`.
 
@@ -245,6 +281,7 @@ Press ⌘, to open them.
 | ⇧⌘C | Copy the ssh command |
 | ⌘D | Duplicate the host |
 | ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
+| ⌘0 | Passwords |
 | ⌘T, ⌘W | In the terminal: new tab with the same host, close tab |
 | ⇧⌘[, ⇧⌘] | In the terminal: previous or next tab |
 | ⌘F, ⌘+, ⌘- | In the terminal: find, bigger or smaller text |
@@ -257,6 +294,7 @@ Press ⌘, to open them.
 - **macOS won't open the app.** Go to **System Settings › Privacy & Security** and click **Open Anyway**.
 - **Connect does nothing.** Allow SSH Editor to control your terminal in **System Settings › Privacy & Security › Automation**.
 - **"Permission denied" for a host with a vault key.** Unlock the vault. If the panel says its key is in the vault, click **Open Vault**.
+- **The Chrome extension can't reach SSH Editor.** Turn on the switch under **Passwords › Fill in Chrome…**. If you moved the app, open it once from its new place.
 - **"Not synced."** The Vault page shows the reason under the sync location. For a folder, check that Dropbox is running.
 - **A save went wrong.** Choose **File › Restore a Backup…**.
 

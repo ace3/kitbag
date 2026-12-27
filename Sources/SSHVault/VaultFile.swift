@@ -34,7 +34,8 @@ public enum VaultError: Error, Equatable {
 struct VaultFile: Codable, Equatable, Sendable {
     /// The first one that can hold secrets.
     static let secretsFormat = 2
-    static let currentFormat = 2
+    static let loginsFormat = 3
+    static let currentFormat = 3
     static let iterations = 1_000_000
 
     /// New vaults stay readable for version 1.1 until they get a secret.

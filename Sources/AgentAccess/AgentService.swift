@@ -58,6 +58,7 @@ public actor AgentService {
     public struct Answer: Sendable, Equatable {
         public let text: String
         public let isError: Bool
+        public init(text: String, isError: Bool) { (self.text, self.isError) = (text, isError) }
     }
 
     private let host: any AgentHost
@@ -108,7 +109,7 @@ public actor AgentService {
             let list = shared.map { secret in
                 JSONValue.object([.init("path", .string(secret.path)), .init("fields", .array(secret.value.fieldNames.map(JSONValue.string))), .init("can_be_read", .bool(secret.isReadableByAgents))])
             }
-            return list.isEmpty ? "No secrets are shared with agents. The user can share a folder in SSH Editor, on the Agents page." : JSONValue.object([.init("secrets", .array(list))]).pretty
+            return list.isEmpty ? "No secrets are shared with agents. The user can share a folder or a login in SSH Editor, on the Agents page." : JSONValue.object([.init("secrets", .array(list))]).pretty
 
         case .read(let reference):
             func find(_ entry: inout AgentLog.Entry) async throws -> String {
@@ -266,7 +267,8 @@ public actor AgentService {
         return vault.secrets.filter { Self.isShared($0.path, vault.folders) }
     }
 
-    public static func isShared(_ path: String, _ folders: [String]) -> Bool { folders.contains { path.hasPrefix($0 + "/") } }
+    /// The app passes on only those logins that are shared.
+    public static func isShared(_ path: String, _ folders: [String]) -> Bool { path.hasPrefix(Login.agentPrefix) || folders.contains { path.hasPrefix($0 + "/") } }
 
     /// The same words whether it isn't there or isn't shared, so that asking reveals nothing.
     private func secret(at path: String, in shared: [Secret]) throws -> Secret {

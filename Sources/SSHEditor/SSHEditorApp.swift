@@ -11,6 +11,7 @@ struct SSHEditorApp: App {
     private var model: AppModel { Self.model }
     /// Watched here because a scene doesn't notice changes in the model.
     @AppStorage(SettingKey.agentAccess) private var hasAgentAccess = false
+    @AppStorage(SettingKey.browserAccess) private var hasBrowserAccess = false
 
     init() {
         SettingKey.registerDefaults(in: .standard)
@@ -27,8 +28,7 @@ struct SSHEditorApp: App {
         .restorationBehavior(.disabled)
         .commands { AppCommands(model: model) }
         Settings { SettingsView(model: model) }
-        // Agents need the app while its window is closed.
-        MenuBarExtra(isInserted: Binding { hasAgentAccess } set: { if !$0 { model.agents.isOn = false } }) {
+        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess } set: { if !$0 { (model.agents.isOn, model.browser.isOn) = (false, false) } }) {
             MenuBarMenu(model: model)
         } label: { MenuBarIcon(vault: model.vault) }
     }
@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Reminders.prepare()
         SSHEditorApp.model.agents.start()
+        SSHEditorApp.model.browser.start()
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.leaveDockIfClosed() }
         }
@@ -50,12 +51,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static func leaveDockIfClosed() {
         Task {
             try? await Task.sleep(for: .milliseconds(100))
-            guard SSHEditorApp.model.agents.isOn, !NSApp.windows.contains(where: { ($0.isVisible || $0.isMiniaturized) && $0.canBecomeMain }) else { return }
+            guard SSHEditorApp.model.staysInMenuBar, !NSApp.windows.contains(where: { ($0.isVisible || $0.isMiniaturized) && $0.canBecomeMain }) else { return }
             NSApp.setActivationPolicy(.accessory)
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { SSHEditorApp.model.agents.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        SSHEditorApp.model.agents.stop()
+        SSHEditorApp.model.browser.stop()
+    }
 
     /// Asks before unsaved edits are lost.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -73,6 +77,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return .terminateCancel
             }
             model.vault.draft = nil
+        }
+        if let draft = model.vault.loginDraft, draft.isChanged {
+            let alert = NSAlert()
+            alert.messageText = "“\(draft.title.isEmpty ? "New Login" : draft.title)” has unsaved changes"
+            alert.informativeText = "They haven’t been saved to the vault."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Discard").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                model.openWindow()
+                model.page = .logins
+                return .terminateCancel
+            }
+            model.vault.loginDraft = nil
         }
         if ShellRunner.runningCount > 0 {
             let alert = NSAlert()
@@ -108,8 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateCancel
     }
 
-    /// With agent access on it stays in the menu bar.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !SSHEditorApp.model.agents.isOn }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !SSHEditorApp.model.staysInMenuBar }
 }
 
 /// What the menus show. The window publishes it, because menus don't notice changes in the model.
@@ -244,7 +260,8 @@ private struct GoMenu: View {
     var body: some View {
         ForEach(Array(SidebarPage.allCases.enumerated()), id: \.element) { index, page in
             Button(page.title) { model.page = page }
-                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                // The tenth is ⌘0.
+                .keyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command)
         }
         Divider()
         ForEach(Array(spaces.prefix(9).enumerated()), id: \.element.id) { index, space in

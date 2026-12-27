@@ -39,6 +39,7 @@ struct PageView: View {
                 case .keys, .tunnels: RefreshButton(model: model)
                 case .vault: VaultButtons(model: model)
                 case .secrets: SecretButtons(model: model)
+                case .logins: LoginButtons(model: model)
                 case .agents, .terminal: EmptyView()
                 case .doctor: CheckAgainButton(model: model)
                 }
@@ -64,6 +65,7 @@ struct PageView: View {
                 case .tunnels: TunnelsPage(model: model)
                 case .doctor: DoctorPage(model: model)
                 case .terminal: TerminalPage(model: model)
+                case .logins: LoginsPage(model: model)
                 }
             }
             if model.hasChanges { ChangesBar(model: model) }

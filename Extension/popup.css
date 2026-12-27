@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; --line: light-dark(#0002, #fff2); --hover: light-dark(#0000000d, #ffffff14); --dim: light-dark(#666, #aaa); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { width: 320px; margin: 0; padding: 12px; font: 13px -apple-system, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+#site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+button { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--hover); cursor: pointer; }
+button.primary { background: #2f6fed; border-color: transparent; color: #fff; }
+button.link { border: 0; padding: 0; background: none; color: light-dark(#2f6fed, #7ba6ff); white-space: nowrap; }
+.login { border: 1px solid var(--line); border-radius: 9px; margin-bottom: 6px; overflow: hidden; }
+.login > button { display: block; width: 100%; border: 0; border-radius: 0; background: none; text-align: left; padding: 8px 10px; }
+.login > button:hover, .login > button:focus-visible { background: var(--hover); }
+.login span { display: block; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.copy { display: flex; gap: 12px; padding: 0 10px 8px; font-size: 12px; }
+label { display: block; margin-bottom: 8px; color: var(--dim); }
+input { display: block; width: 100%; margin-top: 3px; padding: 6px 8px; font: inherit; border: 1px solid var(--line); border-radius: 7px; background: light-dark(#fff, #222); color: light-dark(#000, #fff); }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; }
+p { margin: 8px 0; color: var(--dim); line-height: 1.4; }
+#note:empty { display: none; }
+#note.problem { color: light-dark(#b3261e, #ff9d94); }

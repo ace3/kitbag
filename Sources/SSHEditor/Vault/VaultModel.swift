@@ -33,6 +33,9 @@ final class VaultModel {
     private(set) var phase: Phase
     private(set) var items: [VaultItem] = []
     private(set) var secrets: [Secret] = []
+    /// What agents may see, with everything inside.
+    private(set) var sharedFolders: [String] = []
+    @ObservationIgnored var onLock: () -> Void = {}
     /// The open secret. Gone when the vault locks, because it holds readable values.
     var draft: SecretDraft?
     /// What to do once the user has agreed to lose the draft's changes.
@@ -132,6 +135,8 @@ final class VaultModel {
         vault = nil
         items = []
         secrets = []
+        sharedFolders = []
+        onLock()
         (draft, afterDiscarding, afterUpgrading, isImporting) = (nil, nil, nil, false)
         if phase == .unlocked { phase = .locked }
         syncState = .idle
@@ -294,8 +299,11 @@ final class VaultModel {
     // MARK: Secrets
 
     /// Asks first when a secret's edits would be lost.
-    func leaveDraft(then action: @escaping () -> Void) {
-        if draft?.isChanged == true { afterDiscarding = action } else { action() }
+    /// `show` brings up the window that asks, for a choice made outside of it.
+    func leaveDraft(orShow show: () -> Void = {}, then action: @escaping () -> Void) {
+        guard draft?.isChanged == true else { return action() }
+        show()
+        afterDiscarding = action
     }
 
     /// Asks first when this would be the vault's first secret.
@@ -351,6 +359,18 @@ final class VaultModel {
         return isDone
     }
 
+    func setShared(_ folder: String, _ isShared: Bool) async { await change(isShared ? "Share the Folder" : "Stop Sharing") { try $0.setShared(folder, isShared) } }
+
+    func setReadableByAgents(_ secret: Secret, _ isReadable: Bool) async { await change("Change the Secret") { try $0.setReadableByAgents(secret.id, isReadable) } }
+
+    /// For an agent, which gets the problem as an answer instead of an alert here.
+    func addForAgent(path: String, value: JSONValue) async throws {
+        await waitForTurn()
+        defer { isBusy = false }
+        _ = try await apply { try $0.addSecret(at: path, value) }
+        shareLater()
+    }
+
     private func fail(_ name: String, _ error: Error) { notice = Notice(title: "Can’t \(name)", message: explain(error)) }
 
     // MARK: Changing and saving
@@ -378,26 +398,33 @@ final class VaultModel {
     @discardableResult
     private func change(_ name: String, _ edit: @escaping @Sendable (inout Vault) async throws -> Void) async -> Bool {
         var isChanged = false
-        let isDone = await perform(name) {
-            guard let vault = self.vault else { throw VaultError.locked }
-            let new = try await Task.detached {
-                var new = vault
-                try await edit(&new)
-                return new
-            }.value
-            // Locked meanwhile: the change is dropped, not half made.
-            guard self.phase == .unlocked else { throw VaultError.locked }
-            guard try new.data() != vault.data() else { return }
-            try self.keep(new)
-            self.publish()
-            isChanged = true
-        }
-        guard isChanged else { return isDone }
+        let isDone = await perform(name) { isChanged = try await self.apply(edit) }
+        if isChanged { shareLater() }
+        return isDone
+    }
+
+    /// Returns whether anything is different now.
+    private func apply(_ edit: @escaping @Sendable (inout Vault) async throws -> Void) async throws -> Bool {
+        guard let vault else { throw VaultError.locked }
+        let new = try await Task.detached {
+            var new = vault
+            try await edit(&new)
+            return new
+        }.value
+        // Locked meanwhile: the change is dropped, not half made.
+        guard phase == .unlocked else { throw VaultError.locked }
+        guard try new.data() != vault.data() else { return false }
+        try keep(new)
+        publish()
+        return true
+    }
+
+    /// Passes a change on to ssh-agent and the other Macs.
+    private func shareLater() {
         Task {
             await lend()
             await sync()
         }
-        return true
     }
 
     /// Writes the encrypted file, and keeps the one before it.
@@ -421,6 +448,7 @@ final class VaultModel {
     private func publish() {
         items = vault?.items ?? []
         secrets = vault?.secrets ?? []
+        sharedFolders = vault?.sharedFolders ?? []
         if let draft, let id = draft.id {
             if let secret = secrets.first(where: { $0.id == id }) { draft.update(from: secret) } else if !draft.isChanged { self.draft = nil }
         }

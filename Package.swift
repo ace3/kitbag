@@ -11,13 +11,18 @@ let package = Package(
         .target(name: "SSHRuntime", dependencies: ["SSHConfigKit"]),
         // The encrypted key vault, its sync, and handing keys to ssh-agent.
         .target(name: "SSHVault", dependencies: ["SSHRuntime"]),
+        // What AI agents can ask for, over MCP, and the rules for answering.
+        .target(name: "AgentAccess", dependencies: ["SSHRuntime", "SSHVault"]),
+        // Started by an agent; passes its requests on to the app.
+        .executableTarget(name: "ssheditor-mcp", dependencies: ["AgentAccess"]),
         .executableTarget(
             name: "SSHEditor",
-            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault"],
+            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
         .testTarget(name: "SSHRuntimeTests", dependencies: ["SSHRuntime", "SSHConfigKit"]),
         .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"]),
+        .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHVault"]),
     ]
 )

@@ -49,13 +49,16 @@ public struct Vault: Sendable {
         var items: [VaultItem]
         /// Missing in format 1, which can't have any.
         var secrets: [Secret]?
+        /// Folders agents may see. In here, because a program running as the user can edit the app's settings.
+        var shares: [Share]?
         /// The vault key from before the last password change, until the change has reached the cloud.
         var previousKey: Data?
 
-        /// Combines the items and secrets of both.
+        /// Combines what both have.
         mutating func take(_ other: Contents) {
             items = Vault.merged(items, other.items)
             if secrets != nil || other.secrets != nil { secrets = Vault.merged(secrets ?? [], other.secrets ?? []) }
+            if shares != nil || other.shares != nil { shares = Share.merged(shares ?? [], other.shares ?? []) }
         }
     }
 
@@ -116,6 +119,14 @@ public struct Vault: Sendable {
     mutating func setSecrets(_ secrets: [Secret]) throws {
         try raiseFormat(to: VaultFile.secretsFormat)
         contents.secrets = secrets
+        try seal()
+    }
+
+    var allShares: [Share] { contents.shares ?? [] }
+
+    mutating func setShares(_ shares: [Share]) throws {
+        try raiseFormat(to: VaultFile.secretsFormat)
+        contents.shares = shares
         try seal()
     }
 
@@ -221,13 +232,13 @@ public struct Vault: Sendable {
         if contents != before || hasNewHeader { try seal() }
         var same = theirs
         same.take(Contents(items: []))
-        return contents.items != same.items || allSecrets != same.secrets ?? [] || other.wrappedKey != file.wrappedKey
+        return contents.items != same.items || allSecrets != same.secrets ?? [] || allShares != same.shares ?? [] || other.wrappedKey != file.wrappedKey
     }
 
     /// Moves everything here into another copy or another vault, which stays what it is.
     mutating func join(_ data: Data, password: String) throws {
         var other = try Vault(data: data, password: password)
-        if !allSecrets.isEmpty { try other.raiseFormat(to: VaultFile.secretsFormat) }
+        if holdsSecrets { try other.raiseFormat(to: VaultFile.secretsFormat) }
         other.contents.take(contents)
         try other.seal()
         self = other

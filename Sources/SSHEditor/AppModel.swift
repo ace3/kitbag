@@ -52,7 +52,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, tunnels, doctor
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor
 
     var id: Self { self }
 
@@ -63,6 +63,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .keys: "Keys"
         case .vault: "Vault"
         case .secrets: "Secrets"
+        case .agents: "Agents"
         case .tunnels: "Tunnels"
         case .doctor: "Doctor"
         }
@@ -75,6 +76,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .keys: "key"
         case .vault: "lock.rectangle.stack"
         case .secrets: "curlybraces"
+        case .agents: "sparkles"
         case .tunnels: "cloud"
         case .doctor: "stethoscope"
         }
@@ -135,6 +137,7 @@ final class AppModel {
     var sheet: Sheet?
     var prompt: NamePrompt?
     let vault: VaultModel
+    let agents: AgentsModel
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
 
@@ -197,6 +200,7 @@ final class AppModel {
         self.home = home
         isUserConfig = home == NSHomeDirectory()
         vault = VaultModel(home: home, defaults: defaults)
+        agents = AgentsModel(vault: vault, home: home, defaults: defaults)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
     }
 

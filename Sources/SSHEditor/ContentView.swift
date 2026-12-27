@@ -81,7 +81,11 @@ struct ContentView: View {
         .focusedSceneValue(\.menuState, MenuState(model))
         .onChange(of: MenuState(model), initial: true) { MenuState.refreshMenus() }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
-        .onAppear { model.openWindow = { openWindow(id: "main") } }
+        .onAppear { model.openWindow = {
+                NSApp.setActivationPolicy(.regular)
+                openWindow(id: "main")
+                NSApp.activate()
+            } }
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .newHost: NewHostSheet(model: model)

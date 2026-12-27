@@ -1,3 +1,4 @@
+import AgentAccess
 import AppKit
 import SSHConfigKit
 import SSHRuntime
@@ -8,6 +9,8 @@ struct SSHEditorApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     static let model = AppModel()
     private var model: AppModel { Self.model }
+    /// Watched here because a scene doesn't notice changes in the model.
+    @AppStorage(SettingKey.agentAccess) private var hasAgentAccess = false
 
     init() {
         SettingKey.registerDefaults(in: .standard)
@@ -24,15 +27,35 @@ struct SSHEditorApp: App {
         .restorationBehavior(.disabled)
         .commands { AppCommands(model: model) }
         Settings { SettingsView(model: model) }
+        // Agents need the app while its window is closed.
+        MenuBarExtra(isInserted: Binding { hasAgentAccess } set: { if !$0 { model.agents.isOn = false } }) {
+            MenuBarMenu(model: model)
+        } label: { MenuBarIcon(vault: model.vault) }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Reminders.prepare()
+        SSHEditorApp.model.agents.start()
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Self.leaveDockIfClosed() }
+        }
         #if DEBUG
         WindowSnapshot.runIfAsked(SSHEditorApp.model)
         #endif
     }
+
+    /// With its window closed the app is only in the menu bar.
+    private static func leaveDockIfClosed() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard SSHEditorApp.model.agents.isOn, !NSApp.windows.contains(where: { ($0.isVisible || $0.isMiniaturized) && $0.canBecomeMain }) else { return }
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { SSHEditorApp.model.agents.stop() }
 
     /// Asks before unsaved edits are lost.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -51,6 +74,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             model.vault.draft = nil
         }
+        if ShellRunner.runningCount > 0 {
+            let alert = NSAlert()
+            alert.messageText = "A command for an agent is still running"
+            alert.informativeText = "Quitting stops it right away."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
         guard model.hasChanges else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "You have unsaved changes"
@@ -66,7 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateCancel
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// With agent access on it stays in the menu bar.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !SSHEditorApp.model.agents.isOn }
 }
 
 /// What the menus show. The window publishes it, because menus don't notice changes in the model.

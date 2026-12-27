@@ -20,6 +20,8 @@ enum SettingKey {
     /// Public keys the vault gave to ssh-agent.
     static let vaultLent = "vaultLent"
     static let vaultOrigins = "vaultOrigins"
+    /// Whether AI agents may ask for secrets.
+    static let agentAccess = "agentAccess"
     static let sidebarAutoHides = "sidebarAutoHides"
     static let foldedSidebarSections = "foldedSidebarSections"
     static let pageFrame = "pageFrame"

@@ -35,7 +35,7 @@ enum WindowSnapshot {
                 try? await Task.sleep(for: .milliseconds(220))
                 await act(String(part))
                 try? await Task.sleep(for: .milliseconds(220))
-                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
+                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
             }
             try? await Task.sleep(for: .seconds(1.2))
             while model.isCheckingCloudflare { try? await Task.sleep(for: .milliseconds(50)) }
@@ -142,6 +142,11 @@ enum WindowSnapshot {
             if !isField, element.role != kAXPopUpButtonRole {
                 // A press that opens a menu doesn't return until the menu closes.
                 DispatchQueue.main.async { element.press() }
+                return
+            }
+            // A click only puts the cursor in a text view when the app is in front.
+            if element.role == kAXTextAreaRole {
+                AXUIElementSetAttributeValue(element.reference, kAXFocusedAttribute as CFString, kCFBooleanTrue)
                 return
             }
             // Screen points are counted from the top left of the first screen.

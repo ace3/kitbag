@@ -47,12 +47,22 @@ public struct Vault: Sendable {
 
     private struct Contents: Codable, Equatable {
         var items: [VaultItem]
+        /// Missing in format 1, which can't have any.
+        var secrets: [Secret]?
         /// The vault key from before the last password change, until the change has reached the cloud.
         var previousKey: Data?
+
+        /// Combines the items and secrets of both.
+        mutating func take(_ other: Contents) {
+            items = Vault.merged(items, other.items)
+            if secrets != nil || other.secrets != nil { secrets = Vault.merged(secrets ?? [], other.secrets ?? []) }
+        }
     }
 
     private(set) var file: VaultFile
     private var key: SymmetricKey
+    /// Wraps `key`. It opens nothing else, so keeping it gives away no more than `key` does.
+    private var passwordKey: SymmetricKey
     private var contents: Contents
 
     public var id: UUID { file.vault }
@@ -67,6 +77,7 @@ public struct Vault: Sendable {
     init(newWithPassword password: String, iterations: Int) throws {
         file = VaultFile(vault: UUID(), iterations: iterations, salt: Data(), passwordChanged: 0)
         key = SymmetricKey(size: .bits256)
+        passwordKey = key
         contents = Contents(items: [])
         try setPassword(password)
         contents.previousKey = nil
@@ -75,7 +86,7 @@ public struct Vault: Sendable {
 
     public init(data: Data, password: String) throws {
         file = try VaultFile(data: data)
-        let passwordKey = try VaultFile.stretch(password, salt: file.salt, iterations: file.iterations)
+        passwordKey = try VaultFile.stretch(password, salt: file.salt, iterations: file.iterations)
         guard let raw = VaultFile.open(file.wrappedKey, passwordKey, file.keyHeader) else { throw VaultError.wrongPassword }
         key = SymmetricKey(data: raw)
         contents = try Self.contents(of: file, key)
@@ -92,7 +103,30 @@ public struct Vault: Sendable {
         file.sealed = try VaultFile.seal(encoder.encode(contents), key, file.itemsHeader)
     }
 
-    private static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    private mutating func wrapKey() throws { file.wrappedKey = try VaultFile.seal(key.withUnsafeBytes { Data($0) }, passwordKey, file.keyHeader) }
+
+    // MARK: Secrets
+
+    /// Whether the file has the format for secrets. Adding the first one changes it, and then versions of the app
+    /// before 1.2 refuse the file. They would drop the secrets without a word if they didn't.
+    public var holdsSecrets: Bool { file.format >= VaultFile.secretsFormat }
+
+    var allSecrets: [Secret] { contents.secrets ?? [] }
+
+    mutating func setSecrets(_ secrets: [Secret]) throws {
+        try raiseFormat(to: VaultFile.secretsFormat)
+        contents.secrets = secrets
+        try seal()
+    }
+
+    private mutating func raiseFormat(to format: Int) throws {
+        guard file.format < format else { return }
+        file.format = format
+        // The format is part of what protects the key.
+        try wrapKey()
+    }
+
+    static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     // MARK: Changing
 
@@ -103,8 +137,8 @@ public struct Vault: Sendable {
         key = SymmetricKey(size: .bits256)
         file.salt = VaultFile.random(32)
         file.passwordChanged = max(Self.now(), file.passwordChanged + 1)
-        let passwordKey = try VaultFile.stretch(password, salt: file.salt, iterations: file.iterations)
-        file.wrappedKey = try VaultFile.seal(key.withUnsafeBytes { Data($0) }, passwordKey, file.keyHeader)
+        passwordKey = try VaultFile.stretch(password, salt: file.salt, iterations: file.iterations)
+        try wrapKey()
         // Two changes without a sync in between: the cloud still has the first key.
         contents.previousKey = contents.previousKey ?? old.withUnsafeBytes { Data($0) }
         try seal()
@@ -164,24 +198,37 @@ public struct Vault: Sendable {
         guard other.vault == file.vault else { throw VaultError.otherVault }
         if other == file { return false }
         let theirs: Contents
+        var hasNewHeader = false
         if VaultFile.open(other.sealed, key, other.itemsHeader) != nil {
             theirs = try Self.contents(of: other, key)
+            // Two Macs that raised the format wrapped the same key twice. Taking theirs ends the difference.
+            if other.format >= file.format, other.wrappedKey != file.wrappedKey, (other.salt, other.iterations, other.passwordChanged) == (file.salt, file.iterations, file.passwordChanged) {
+                file = other
+                hasNewHeader = true
+            }
         } else if other.passwordChanged < file.passwordChanged, let previous = contents.previousKey, let old = try? Self.contents(of: other, SymmetricKey(data: previous)) {
             // Still from before the password was changed here.
             theirs = old
+            if other.format > file.format {
+                try raiseFormat(to: other.format)
+                hasNewHeader = true
+            }
         } else {
             throw other.passwordChanged > file.passwordChanged ? VaultError.passwordChanged : VaultError.damaged
         }
-        let before = contents.items
-        contents.items = Self.merged(contents.items, theirs.items)
-        if contents.items != before { try seal() }
-        return contents.items != Self.merged(theirs.items, []) || other.wrappedKey != file.wrappedKey
+        let before = contents
+        contents.take(theirs)
+        if contents != before || hasNewHeader { try seal() }
+        var same = theirs
+        same.take(Contents(items: []))
+        return contents.items != same.items || allSecrets != same.secrets ?? [] || other.wrappedKey != file.wrappedKey
     }
 
     /// Moves everything here into another copy or another vault, which stays what it is.
     mutating func join(_ data: Data, password: String) throws {
         var other = try Vault(data: data, password: password)
-        other.contents.items = Self.merged(other.contents.items, contents.items)
+        if !allSecrets.isEmpty { try other.raiseFormat(to: VaultFile.secretsFormat) }
+        other.contents.take(contents)
         try other.seal()
         self = other
     }

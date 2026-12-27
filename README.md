@@ -1,6 +1,6 @@
 # SSH Editor
 
-A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, shows where a connection fails, and keeps your private keys in an encrypted vault.
+A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, shows where a connection fails, and keeps your private keys and other secrets in an encrypted vault.
 
 ![The host list with one host open](docs/images/hosts.png)
 
@@ -9,6 +9,7 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 - **Knows routes.** Direct, through a jump host, or through Cloudflare (`cloudflared access`). The Auto route goes straight to a server while you are on its network, and the other way when you aren't.
 - **Tests each hop.** You see whether the jump host, the host key or the login is the problem.
 - **Encrypted key vault.** Private keys live in one encrypted file. Unlocking it lends them to macOS's `ssh-agent`, so they work in every program. It can sync through Dropbox, iCloud Drive or an S3 bucket.
+- **Secrets.** The same vault keeps passwords, tokens and other values as JSON, at paths such as `myapp/staging/db`, with their last 10 versions. It imports `.env` files, JSON, and what HashiCorp Vault's `vault kv get -format=json` prints.
 - **Also:** known hosts, key files, port forwarding, a history for each host, a list of Cloudflare tunnels, and a Doctor that finds common config mistakes.
 
 ## Install
@@ -29,7 +30,7 @@ shasum -a 256 -c SSH-Editor.zip.sha256
 
 ## Guide
 
-**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the key vault and sync.
+**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the key vault, secrets and sync.
 
 ## Privacy
 

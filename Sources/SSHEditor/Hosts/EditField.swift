@@ -50,6 +50,8 @@ struct EditField: View {
 struct CodeEditor: NSViewRepresentable {
     @Binding var text: String
     var isEditable = true
+    /// What VoiceOver calls it.
+    var label = "Host text"
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollablePlainDocumentContentTextView()
@@ -66,7 +68,7 @@ struct CodeEditor: NSViewRepresentable {
         view.isAutomaticLinkDetectionEnabled = false
         view.drawsBackground = false
         view.textContainerInset = NSSize(width: 6, height: 10)
-        view.setAccessibilityLabel("Host text")
+        view.setAccessibilityLabel(label)
         scroll.drawsBackground = false
         // Long lines scroll sideways, as in any code editor.
         scroll.hasHorizontalScroller = true

@@ -11,19 +11,24 @@ cd "${0:A:h}"
 
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
-arch=()
-[[ " $* " == *" --package "* ]] && arch=(--arch arm64 --arch x86_64)
-swift build -c $config $arch --product SSHEditor
-swift build -c $config $arch --product ssheditor-mcp
-swift build -c $config $arch --product ssheditor-browser
+programs=(SSHEditor ssheditor-mcp ssheditor-browser)
+archs=($(uname -m))
+[[ " $* " == *" --package "* ]] && archs=(arm64 x86_64)
+# One at a time: for several at once Swift uses another build system, which fails on SwiftTerm's plugin.
+for arch in $archs; do
+  for program in $programs; do swift build -c $config --arch $arch --product $program; done
+done
 
 app="build/SSH Editor.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-products=$(swift build -c $config $arch --show-bin-path)
-cp "$products/SSHEditor" "$products/ssheditor-mcp" "$products/ssheditor-browser" "$app/Contents/MacOS/"
+for program in $programs; do
+  parts=()
+  for arch in $archs; do parts+=("$(swift build -c $config --arch $arch --show-bin-path)/$program"); done
+  lipo -create $parts -output "$app/Contents/MacOS/$program"
+done
 # Debug symbols name the folder this was built in.
-[[ $config == release ]] && strip -S "$app/Contents/MacOS/SSHEditor" "$app/Contents/MacOS/ssheditor-mcp" "$app/Contents/MacOS/ssheditor-browser"
+[[ $config == release ]] && strip -S "$app"/Contents/MacOS/*
 cp Info.plist "$app/Contents/Info.plist"
 cp LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"

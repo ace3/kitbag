@@ -66,7 +66,7 @@ func makeVault(_ names: [String] = [], password: String = password) throws -> Va
         #expect(try isRefused { $0.vault = UUID() })
         #expect(try isRefused { $0.iterations = 1000 })
         #expect(try isRefused { $0.iterations = 2_000_000_000 })
-        #expect(throws: VaultError.tooNew) { try VaultFile(data: Data(#"{"format":2}"#.utf8)) }
+        #expect(throws: VaultError.tooNew) { try VaultFile(data: Data(#"{"format":3}"#.utf8)) }
         #expect(throws: VaultError.damaged) { try VaultFile(data: Data(vault.data().prefix(200))) }
     }
 

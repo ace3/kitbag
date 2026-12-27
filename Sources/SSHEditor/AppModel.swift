@@ -52,7 +52,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, tunnels, doctor
+    case hosts, knownHosts, keys, vault, secrets, tunnels, doctor
 
     var id: Self { self }
 
@@ -62,6 +62,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .knownHosts: "Known Hosts"
         case .keys: "Keys"
         case .vault: "Vault"
+        case .secrets: "Secrets"
         case .tunnels: "Tunnels"
         case .doctor: "Doctor"
         }
@@ -73,6 +74,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .knownHosts: "checkmark.shield"
         case .keys: "key"
         case .vault: "lock.rectangle.stack"
+        case .secrets: "curlybraces"
         case .tunnels: "cloud"
         case .doctor: "stethoscope"
         }
@@ -103,6 +105,7 @@ struct NamePrompt: Identifiable {
     let title: String
     let action: String
     var text = ""
+    var example = "Name"
     let perform: (String) -> Void
 }
 

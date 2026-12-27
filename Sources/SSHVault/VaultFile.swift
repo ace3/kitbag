@@ -16,6 +16,15 @@ public enum VaultError: Error, Equatable {
     case passwordChanged
     case keyExists(String)
     case invalidName(String)
+    case locked
+    case invalidPath
+    case pathExists(String)
+    /// It was deleted meanwhile.
+    case noSecret
+    /// A secret is a JSON object, not a list or a single value.
+    case notAnObject
+    /// More than `Secret.maximumSize`.
+    case tooLarge
 }
 
 /// What is stored on disk and in the cloud. Everything but the numbers needed to open it is encrypted.
@@ -23,10 +32,13 @@ public enum VaultError: Error, Equatable {
 /// The password is stretched with PBKDF2 to unwrap a random vault key; the vault key encrypts the items.
 /// Both use AES-256-GCM, which also refuses a file that was tampered with.
 struct VaultFile: Codable, Equatable, Sendable {
-    static let currentFormat = 1
+    /// The first one that can hold secrets.
+    static let secretsFormat = 2
+    static let currentFormat = 2
     static let iterations = 1_000_000
 
-    var format = currentFormat
+    /// New vaults stay readable for version 1.1 until they get a secret.
+    var format = 1
     var vault: UUID
     var kdf = "PBKDF2-HMAC-SHA256"
     var iterations: Int

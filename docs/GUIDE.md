@@ -6,6 +6,7 @@
 - [Choose how a host connects](#choose-how-a-host-connects)
 - [Connect and test](#connect-and-test)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
+- [Keep secrets in the vault](#keep-secrets-in-the-vault)
 - [Sync the vault](#sync-the-vault)
 - [How the vault is encrypted](#how-the-vault-is-encrypted)
 - [Other pages](#other-pages)
@@ -77,7 +78,7 @@ The vault keeps private keys in one encrypted file instead of loose files in `~/
 
 **Make the vault.** Open the **Vault** page and choose a master password of at least 12 characters. Several unrelated words work well.
 
-> **Nobody can reset the master password.** If you lose it, the keys in the vault are lost. Store it in a password manager.
+> **Nobody can reset the master password.** If you lose it, everything in the vault is lost. Store it in a password manager.
 
 **Move a key in:**
 
@@ -94,6 +95,38 @@ Hosts name the public key, for example `IdentityFile ~/.ssh/vault/work.pub`. Thi
 
 **Get a key back out.** **Save a Copy…** writes the private key to a normal file.
 
+## Keep secrets in the vault
+
+The **Secrets** page keeps passwords, tokens and other values in the same encrypted file as your keys. One unlock opens both.
+
+A secret has a path, such as `myapp/staging/db`, and named fields, such as `user` and `password`. The part before the last slash is its folder.
+
+**Add one.** Click **New Secret…**, enter its path, fill in the fields and click **Save**. Paths can have letters, numbers and `.` `_` `-` `@` `+`.
+
+> **Your first secret changes the vault's file.** SSH Editor 1.1 and older can't open or sync the vault after that, so update your other Macs too. The app asks before it does this, and keeps the old file as `before-secrets.json` next to the vault until you change the master password.
+
+**Edit one.** The panel has three tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| Fields | One line per field. Values stay hidden until you click the eye. |
+| JSON | The whole secret as JSON, for numbers, lists and nested values |
+| History | The last 10 versions. **Restore** makes an old one current again. |
+
+A copied value is removed from the clipboard after a minute if SSH Editor is still running, and isn't sent to your other devices.
+
+**Import.** Click **Import…** and paste the text or choose a file:
+
+- An `.env` file. `$NAME` inside a value stays as it is; it isn't replaced.
+- JSON with named fields.
+- What `vault kv get -format=json <path>` prints. The app doesn't connect to HashiCorp Vault itself.
+
+If the path is already in the vault, the import becomes its new version. The file you imported from stays where it is, so delete it yourself if you no longer need it.
+
+**Delete.** This removes the secret with all its versions. Older copies of the vault's file, such as Dropbox's version history or `previous.json` next to the vault, may still have it. If a secret leaked, change it where it is used.
+
+The filter searches paths and field names, never values.
+
 ## Sync the vault
 
 Only the encrypted vault file is synced. Your SSH config isn't.
@@ -105,7 +138,7 @@ On the Vault page, click **Set Up…** and choose one:
 
 **On your other Mac,** open the Vault page and click **Open a Vault From Dropbox or S3…**. Choose the same place and enter the master password.
 
-The vault syncs when you unlock it, when you change it, and when you return to the app. If both Macs made changes, they are combined key by key. If both changed the same key, the later change wins.
+The vault syncs when you unlock it, when you change it, and when you return to the app. If both Macs made changes, they are combined. If both changed the same key, the later change wins. If both changed the same secret, the later change becomes current and the other stays in its history.
 
 **Changing the master password** makes the other Macs ask for the new one at their next sync. Older copies of the file, such as Dropbox's version history, still open with the old password. If the old password leaked, replace the keys on your servers too.
 
@@ -113,8 +146,8 @@ The vault syncs when you unlock it, when you change it, and when you return to t
 
 - The file is `~/Library/Application Support/SSH Editor/Vault/vault.json`.
 - The master password goes through PBKDF2-HMAC-SHA256 with 1,000,000 rounds and a random salt.
-- The result unlocks a random 256-bit key, which encrypts key names, private keys, passphrases and public keys with AES-256-GCM. A file that was changed or damaged is refused.
-- Readable to anyone who has the file: a random vault ID, the salt, the number of rounds, and when the password was last changed.
+- The result unlocks a random 256-bit key, which encrypts everything else with AES-256-GCM: key names, private keys, passphrases, public keys, and the paths, fields and old versions of secrets. A file that was changed or damaged is refused.
+- Readable to anyone who has the file: a random vault ID, the file format, the salt, the number of rounds, and when the password was last changed.
 - Private keys go to `ssh-agent` through a pipe and aren't written to disk unencrypted. Public keys are plain files in `~/.ssh/vault`.
 
 This protects the file if someone copies it or gets into your Dropbox or bucket. It doesn't protect against malware running on your Mac while the vault is unlocked. The code hasn't had an independent security review.
@@ -145,7 +178,7 @@ Press ⌘, to open them.
 | ⌘O | Connect |
 | ⇧⌘C | Copy the ssh command |
 | ⌘D | Duplicate the host |
-| ⌘1 to ⌘6 | Hosts, Known Hosts, Keys, Vault, Tunnels, Doctor |
+| ⌘1 to ⌘7 | Hosts, Known Hosts, Keys, Vault, Secrets, Tunnels, Doctor |
 | ⌥⌘1, ⌥⌘2, … | Go to a group |
 | ⌥⌘←, ⌥⌘→ | Previous or next group |
 | ⌃⌘S | Show or hide the sidebar |

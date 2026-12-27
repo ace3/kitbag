@@ -38,6 +38,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let model = SSHEditorApp.model
         model.finishEditing()
+        if let draft = model.vault.draft, draft.isChanged {
+            let alert = NSAlert()
+            alert.messageText = "“\(draft.path)” has unsaved changes"
+            alert.informativeText = "The vault still has the old version of this secret."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Discard").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                model.openWindow()
+                model.page = .secrets
+                return .terminateCancel
+            }
+            model.vault.draft = nil
+        }
         guard model.hasChanges else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "You have unsaved changes"

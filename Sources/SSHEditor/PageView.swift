@@ -38,6 +38,7 @@ struct PageView: View {
                     RefreshButton(model: model)
                 case .keys, .tunnels: RefreshButton(model: model)
                 case .vault: VaultButtons(model: model)
+                case .secrets: SecretButtons(model: model)
                 case .doctor: CheckAgainButton(model: model)
                 }
             }
@@ -57,6 +58,7 @@ struct PageView: View {
                 case .knownHosts: KnownHostsPage(model: model)
                 case .keys: KeysPage(model: model)
                 case .vault: VaultPage(model: model)
+                case .secrets: SecretsPage(model: model)
                 case .tunnels: TunnelsPage(model: model)
                 case .doctor: DoctorPage(model: model)
                 }
@@ -122,7 +124,7 @@ struct GroupActions: View {
     }
 }
 
-private struct FilterField: View {
+struct FilterField: View {
     @Binding var text: String
 
     var body: some View {

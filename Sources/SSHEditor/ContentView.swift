@@ -91,6 +91,7 @@ struct ContentView: View {
         }
         .modifier(NamePromptAlert(model: model))
         .modifier(PassphrasePrompt(model: model))
+        .modifier(SecretQuestions(vault: model.vault))
         .task { await model.vault.refresh() }
         .task { await model.reload() }
         // Catches what the file watcher can't see, such as the old app being opened.
@@ -131,7 +132,7 @@ private struct NamePromptAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(model.prompt?.title ?? "", isPresented: Binding { model.prompt != nil } set: { if !$0 { model.prompt = nil } }, presenting: model.prompt) { prompt in
-            TextField("Name", text: $text)
+            TextField(prompt.example, text: $text)
             Button(prompt.action) { prompt.perform(text.trimmingCharacters(in: .whitespaces)) }
             Button("Cancel", role: .cancel) {}
         }

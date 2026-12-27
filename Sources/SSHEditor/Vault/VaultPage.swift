@@ -23,14 +23,14 @@ struct VaultPage: View {
     }
 }
 
-private struct NewVault: View {
+struct NewVault: View {
     let vault: VaultModel
     @ViewState private var password = ""
     @ViewState private var again = ""
     @ViewState private var isOpening = false
 
     var body: some View {
-        Text("Keep your private keys in one encrypted file instead of loose files. Unlocking the vault makes them usable in every program that uses ssh.").foregroundStyle(.secondary)
+        Text("Keep your private keys and secrets in one encrypted file instead of loose files. Unlocking the vault makes the keys usable in every program that uses ssh.").foregroundStyle(.secondary)
         OptionGroup(title: "New vault") {
             PasswordRow(title: "Master password", text: $password)
             PasswordRow(title: "Again", text: $again) { create() }
@@ -41,7 +41,7 @@ private struct NewVault: View {
             }
             .optionRow(isLast: true)
         }
-        Label("Nobody can reset the master password. If you lose it, the keys in the vault are lost.", systemImage: "exclamationmark.triangle").font(.callout)
+        Label("Nobody can reset the master password. If you lose it, everything in the vault is lost.", systemImage: "exclamationmark.triangle").font(.callout)
         Button("Open a Vault From Dropbox or S3…") { isOpening = true }.buttonStyle(.link)
             .sheet(isPresented: $isOpening) { PlaceSheet(vault: vault, isOpening: true) }
     }
@@ -58,7 +58,7 @@ private struct NewVault: View {
     }
 }
 
-private struct LockedVault: View {
+struct LockedVault: View {
     let vault: VaultModel
     @ViewState private var password = ""
 
@@ -124,7 +124,7 @@ private struct OpenVault: View {
                 Text("Quitting SSH Editor keeps the keys usable until then.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Change Password…") { isChangingPassword = true }.buttonStyle(.link)
-                Button("Lock Now") { Task { await vault.lock() } }.glassButton()
+                Button("Lock Now") { vault.leaveDraft { Task { await vault.lock() } } }.glassButton()
             }
             .optionRow(isLast: true)
         }

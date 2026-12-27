@@ -32,6 +32,14 @@ final class VaultModel {
 
     private(set) var phase: Phase
     private(set) var items: [VaultItem] = []
+    private(set) var secrets: [Secret] = []
+    /// The open secret. Gone when the vault locks, because it holds readable values.
+    var draft: SecretDraft?
+    /// What to do once the user has agreed to lose the draft's changes.
+    var afterDiscarding: (() -> Void)?
+    /// What to do once the user has agreed to the file format that older versions refuse.
+    var afterUpgrading: (() -> Void)?
+    var isImporting = false
     /// Fingerprints of the keys ssh can use now.
     private(set) var available: Set<String> = []
     private(set) var hasAgent = true
@@ -48,6 +56,8 @@ final class VaultModel {
     /// `~/.ssh/vault`, where hosts find the public keys.
     let publicFolder: URL
     private var file: URL { folder.appending(path: "vault.json") }
+    /// The vault as it was before its first secret, for going back to an older version of the app.
+    private var beforeSecrets: URL { folder.appending(path: "before-secrets.json") }
 
     init(home: String, defaults: UserDefaults) {
         self.defaults = defaults
@@ -121,6 +131,8 @@ final class VaultModel {
         lockTask?.cancel()
         vault = nil
         items = []
+        secrets = []
+        (draft, afterDiscarding, afterUpgrading, isImporting) = (nil, nil, nil, false)
         if phase == .unlocked { phase = .locked }
         syncState = .idle
         let lent = self.lent
@@ -227,8 +239,8 @@ final class VaultModel {
             try vault.setPassword(new)
             await MainActor.run { isDone = true }
         }
-        // The copy from before still opens with the old password.
-        if isDone { try? FileManager.default.removeItem(at: folder.appending(path: "previous.json")) }
+        // The copies from before still open with the old password.
+        if isDone { for copy in [folder.appending(path: "previous.json"), beforeSecrets] { try? FileManager.default.removeItem(at: copy) } }
         return isDone
     }
 
@@ -279,6 +291,68 @@ final class VaultModel {
 
     static func path(ofPublicKey name: String) -> String { "~/.ssh/vault/\(name).pub" }
 
+    // MARK: Secrets
+
+    /// Asks first when a secret's edits would be lost.
+    func leaveDraft(then action: @escaping () -> Void) {
+        if draft?.isChanged == true { afterDiscarding = action } else { action() }
+    }
+
+    /// Asks first when this would be the vault's first secret.
+    func prepareForSecrets(then action: @escaping () -> Void) {
+        if vault?.holdsSecrets == false { afterUpgrading = action } else { action() }
+    }
+
+    func open(_ secret: Secret?) {
+        guard secret?.id != draft?.id || secret == nil else { return }
+        leaveDraft { self.draft = secret.map(SecretDraft.init) }
+    }
+
+    func newSecret(at path: String) {
+        guard Secret.isValidPath(path) else { return fail("Make the Secret", VaultError.invalidPath) }
+        guard !secrets.contains(where: { $0.path == path }) else { return fail("Make the Secret", VaultError.pathExists(path)) }
+        draft = SecretDraft(newAt: path)
+    }
+
+    func save(_ draft: SecretDraft) async {
+        guard draft.canSave else { return }
+        let value = draft.value
+        if let id = draft.id {
+            guard await change("Save the Secret", { try $0.setSecret(id, to: value) }) else { return }
+        } else {
+            let path = draft.path
+            guard await change("Save the Secret", { try $0.addSecret(at: path, value) }) else { return }
+        }
+        // Another one may be open by now.
+        if self.draft === draft, let saved = secrets.first(where: { $0.path == draft.path }) { draft.saved(as: saved, value) }
+    }
+
+    func restore(_ version: Secret.Version, of secret: Secret) async {
+        let value = version.value
+        if await change("Restore the Version", { try $0.setSecret(secret.id, to: value) }), draft?.id == secret.id {
+            draft = secrets.first { $0.id == secret.id }.map(SecretDraft.init)
+        }
+    }
+
+    func move(_ secret: Secret, to path: String) async {
+        if await change("Move the Secret", { try $0.moveSecret(secret.id, to: path) }), draft?.id == secret.id { draft?.path = path }
+    }
+
+    func delete(_ secret: Secret) async {
+        if await change("Delete the Secret", { try $0.deleteSecret(secret.id) }), draft?.id == secret.id { draft = nil }
+    }
+
+    /// As a new secret, or as a new version of the one that is there.
+    func importSecret(_ value: JSONValue, at path: String) async -> Bool {
+        let isDone = await change("Import the Secret") { vault in
+            if let known = vault.secrets.first(where: { $0.path == path }) { try vault.setSecret(known.id, to: value) } else { try vault.addSecret(at: path, value) }
+        }
+        if isDone { draft = secrets.first { $0.path == path }.map(SecretDraft.init) }
+        return isDone
+    }
+
+    private func fail(_ name: String, _ error: Error) { notice = Notice(title: "Can’t \(name)", message: explain(error)) }
+
     // MARK: Changing and saving
 
     /// One thing at a time: a change made during a sync waits for it, and is not lost.
@@ -287,30 +361,43 @@ final class VaultModel {
         isBusy = true
     }
 
-    private func perform(_ name: String, _ body: () async throws -> Void) async {
+    @discardableResult
+    private func perform(_ name: String, _ body: () async throws -> Void) async -> Bool {
         await waitForTurn()
         defer { isBusy = false }
-        do { try await body() } catch { notice = Notice(title: "Can’t \(name)", message: explain(error)) }
+        do {
+            try await body()
+            return true
+        } catch {
+            fail(name, error)
+            return false
+        }
     }
 
-    private func change(_ name: String, _ edit: @escaping @Sendable (inout Vault) async throws -> Void) async {
+    /// Returns whether the vault now has the change. The sync that follows runs on its own.
+    @discardableResult
+    private func change(_ name: String, _ edit: @escaping @Sendable (inout Vault) async throws -> Void) async -> Bool {
         var isChanged = false
-        await perform(name) {
-            guard let vault = self.vault else { return }
+        let isDone = await perform(name) {
+            guard let vault = self.vault else { throw VaultError.locked }
             let new = try await Task.detached {
                 var new = vault
                 try await edit(&new)
                 return new
             }.value
             // Locked meanwhile: the change is dropped, not half made.
-            guard self.phase == .unlocked, try new.data() != vault.data() else { return }
+            guard self.phase == .unlocked else { throw VaultError.locked }
+            guard try new.data() != vault.data() else { return }
             try self.keep(new)
             self.publish()
             isChanged = true
         }
-        guard isChanged else { return }
-        await lend()
-        await sync()
+        guard isChanged else { return isDone }
+        Task {
+            await lend()
+            await sync()
+        }
+        return true
     }
 
     /// Writes the encrypted file, and keeps the one before it.
@@ -322,6 +409,10 @@ final class VaultModel {
         if files.fileExists(atPath: file.path) {
             try? files.removeItem(at: before)
             try files.copyItem(at: file, to: before)
+            if new.holdsSecrets, vault?.holdsSecrets == false {
+                try? files.removeItem(at: beforeSecrets)
+                try files.copyItem(at: file, to: beforeSecrets)
+            }
         }
         guard rename(next.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
         vault = new
@@ -329,6 +420,10 @@ final class VaultModel {
 
     private func publish() {
         items = vault?.items ?? []
+        secrets = vault?.secrets ?? []
+        if let draft, let id = draft.id {
+            if let secret = secrets.first(where: { $0.id == id }) { draft.update(from: secret) } else if !draft.isChanged { self.draft = nil }
+        }
         do { try PublicKeyFiles.write(items, to: publicFolder) } catch { notice = Notice(title: "Can’t Write the Public Keys", message: explain(error)) }
     }
 
@@ -390,6 +485,12 @@ final class VaultModel {
         case VaultError.otherVault: "It is another vault."
         case VaultError.passwordChanged: "Its password was changed on another Mac."
         case VaultError.keyExists(let name): "The vault already has “\(name)”."
+        case VaultError.locked: "The vault was locked meanwhile."
+        case VaultError.invalidPath: "Use letters, numbers and . _ - @ + for the path, with a slash between its parts, such as myapp/staging/db."
+        case VaultError.pathExists(let path): "The vault already has “\(path)”."
+        case VaultError.noSecret: "It was deleted, maybe on another Mac."
+        case VaultError.notAnObject: "A secret needs named fields: { \"name\": \"value\" }."
+        case VaultError.tooLarge: "It is larger than \(Secret.maximumSize / 1024) KB."
         case VaultError.invalidName: "Use letters, numbers, dots, dashes and underscores for the name."
         case KeyError.wrongPassphrase: "The key’s passphrase is wrong."
         case KeyError.needsPassphrase: "The key has a passphrase."

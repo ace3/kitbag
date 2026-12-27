@@ -1,8 +1,10 @@
 import Foundation
 
-/// The terminal apps that can open a connection.
+/// Where a connection can open.
 public enum TerminalApp: String, CaseIterable, Identifiable, Sendable {
     case iTerm, terminal
+    /// The app's own.
+    case builtIn
 
     public var id: Self { self }
 
@@ -10,19 +12,22 @@ public enum TerminalApp: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .iTerm: "iTerm"
         case .terminal: "Terminal"
+        case .builtIn: "SSH Editor"
         }
     }
 
-    public var bundleID: String {
+    /// `nil` for the app itself.
+    public var bundleID: String? {
         switch self {
         case .iTerm: "com.googlecode.iterm2"
         case .terminal: "com.apple.Terminal"
+        case .builtIn: nil
         }
     }
 
     /// Takes the command as an argument, so nothing is ever pasted into the script. The command goes to
     /// a normal shell, so the tab and any error stay after ssh ends.
-    var script: String {
+    var script: String? {
         switch self {
         case .iTerm:
             """
@@ -47,6 +52,7 @@ public enum TerminalApp: String, CaseIterable, Identifiable, Sendable {
                 end tell
             end run
             """
+        case .builtIn: nil
         }
     }
 }
@@ -70,9 +76,10 @@ public enum Connector {
     }
 
     public static func connect(to alias: String, in app: TerminalApp) async throws {
+        guard let script = app.script else { return }
         let command = try command(for: alias)
         // Long enough to answer the permission question macOS asks the first time.
-        let result = try await CommandRunner.run("/usr/bin/osascript", ["-e", app.script, command], timeout: .seconds(120))
+        let result = try await CommandRunner.run("/usr/bin/osascript", ["-e", script, command], timeout: .seconds(120))
         guard result.status == 0 else {
             if result.errorOutput.contains("-1743") { throw ConnectError.notPermitted(app) }
             throw ConnectError.failed(result.errorOutput.trimmingCharacters(in: .whitespacesAndNewlines))

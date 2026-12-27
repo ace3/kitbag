@@ -31,11 +31,11 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["SSHEDITOR_SHOW"]?.contains("click=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["SSHEDITOR_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "menu=", "choose="].contains(where: part.hasPrefix) {
+            for part in (environment["SSHEDITOR_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "menu=", "choose="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 await act(String(part))
                 try? await Task.sleep(for: .milliseconds(220))
-                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-") conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
+                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
             }
             try? await Task.sleep(for: .seconds(1.2))
             while model.isCheckingCloudflare { try? await Task.sleep(for: .milliseconds(50)) }
@@ -115,6 +115,13 @@ enum WindowSnapshot {
             menu.update()
             guard let index = menu.items.firstIndex(where: { $0.title.hasPrefix(path[1]) && $0.isEnabled }) else { return print("  not available: \(value)") }
             menu.performActionForItem(at: index)
+            return
+        }
+        if step.hasPrefix("screen=") {
+            let text = SSHEditorApp.model.terminals.selected?.screen.text ?? "none"
+            print("  window: \(window.windowNumber)")
+            fflush(stdout)
+            print("  screen: " + text.split(separator: "\n").map { $0.replacingOccurrences(of: "\0", with: " ").trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ⏎ "))
             return
         }
         if step.hasPrefix("names=") {

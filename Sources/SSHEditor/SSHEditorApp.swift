@@ -82,6 +82,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Quit").hasDestructiveAction = true
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
+        if model.terminals.runningCount > 0 {
+            let count = model.terminals.runningCount, alert = NSAlert()
+            alert.messageText = count == 1 ? "A connection is still open" : "\(count) connections are still open"
+            alert.informativeText = "Quitting closes them. Programs you started there may stop, unless tmux or screen keeps them."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                model.openWindow()
+                return .terminateCancel
+            }
+        }
         guard model.hasChanges else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "You have unsaved changes"
@@ -109,6 +120,8 @@ struct MenuState: Equatable {
     let isSidebarVisible: Bool
     let terminal: TerminalApp
     let hasChanges: Bool
+    /// The Terminal page shows a session.
+    let hasSession: Bool
 
     init(_ model: AppModel) {
         spaces = model.spaces
@@ -116,6 +129,7 @@ struct MenuState: Equatable {
         isSidebarVisible = model.isSidebarVisible
         terminal = model.terminalApp
         hasChanges = model.hasChanges && model.conflicts.isEmpty
+        hasSession = model.page == .terminal && model.terminals.selected != nil
     }
 
     /// SwiftUI rebuilds a menu only when it opens. Until then the shortcuts of new groups don't exist
@@ -124,7 +138,7 @@ struct MenuState: Equatable {
         Task {
             // After SwiftUI has passed the new state on to the commands.
             try? await Task.sleep(for: .milliseconds(50))
-            for item in NSApp.mainMenu?.items ?? [] where ["File", "Host", "Go"].contains(item.title) {
+            for item in NSApp.mainMenu?.items ?? [] where ["File", "Host", "Terminal", "Go"].contains(item.title) {
                 if let menu = item.submenu { menu.delegate?.menuNeedsUpdate?(menu) }
             }
         }
@@ -155,10 +169,14 @@ private struct AppCommands: Commands {
             Divider()
             Button("Restore a Backup…") { model.finishEditing(); model.sheet = .backups }
             Divider()
-            Button("Close") { NSApp.keyWindow?.performClose(nil) }
+            Button("Close") {
+                // Like a browser: the tab first.
+                if state?.hasSession == true, let session = model.terminals.selected { model.terminals.close(session) } else { NSApp.keyWindow?.performClose(nil) }
+            }
                 .keyboardShortcut("w", modifiers: .command)
         }
         CommandMenu("Host") { HostMenu(model: model, host: state?.host, terminal: state?.terminal ?? .terminal) }
+        CommandMenu("Terminal") { TerminalMenu(model: model, hasSession: state?.hasSession == true) }
         CommandGroup(replacing: .sidebar) {
             Button(state?.isSidebarVisible != false ? "Hide Sidebar" : "Show Sidebar") { model.toggleSidebar() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
@@ -194,6 +212,28 @@ private struct HostMenu: View {
         Picker("Connect In", selection: Binding { terminal } set: { model.terminalApp = $0 }) {
             ForEach(TerminalApp.allCases.filter(AppModel.isInstalled)) { Text($0.title).tag($0) }
         }
+    }
+}
+
+private struct TerminalMenu: View {
+    let model: AppModel
+    let hasSession: Bool
+
+    var body: some View {
+        let terminals = model.terminals
+        Group {
+            Button("Find…") { terminals.selected?.screen.find(.showFindInterface) }.keyboardShortcut("f", modifiers: .command)
+            Button("Find Next") { terminals.selected?.screen.find(.nextMatch) }.keyboardShortcut("g", modifiers: .command)
+            Button("Find Previous") { terminals.selected?.screen.find(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
+            Divider()
+            Button("Bigger Text") { terminals.changeSize(by: 1) }.keyboardShortcut("+", modifiers: .command)
+            Button("Smaller Text") { terminals.changeSize(by: -1) }.keyboardShortcut("-", modifiers: .command)
+            Divider()
+            Button("New Tab With the Same Host") { terminals.selected.map { model.openTerminal($0.alias) } }.keyboardShortcut("t", modifiers: .command)
+            Button("Next Tab") { terminals.selectAdjacent(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
+            Button("Previous Tab") { terminals.selectAdjacent(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
+        }
+        .disabled(!hasSession)
     }
 }
 

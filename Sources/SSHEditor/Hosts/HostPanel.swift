@@ -1,4 +1,5 @@
 import SSHConfigKit
+import SSHRuntime
 import SwiftUI
 
 /// One host: its settings and where each comes from, its text in the file, and everything ssh would use.
@@ -63,7 +64,7 @@ struct HostPanel: View {
                         Label("Unlocked. The script that writes this file can replace your edits.", systemImage: "lock.open").font(.callout).foregroundStyle(.secondary)
                     }
                     if !host.isDisabled, let key = model.guardedKey(of: host) {
-                        Label("Its key “\(key.name)” asks before each use, so a terminal can’t connect with it.", systemImage: "hand.raised").font(.callout)
+                        Label("Its key “\(key.name)” asks before each use, so Connect opens in SSH Editor.", systemImage: "hand.raised").font(.callout)
                     } else if !host.isDisabled, model.needsVault(host) {
                         HStack(alignment: .firstTextBaseline) {
                             Label("Its key is in the vault, which isn’t unlocked.", systemImage: "key.slash")
@@ -106,6 +107,7 @@ struct HostActions: View {
 
     var body: some View {
         let isLocked = model.isManaged(host)
+        if model.terminalApp != .builtIn { Button("Open in SSH Editor") { model.openTerminal(host.alias) }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(host.isDisabled) }
         Button("Duplicate") { model.duplicate(host) }.keyboardShortcut("d", modifiers: .command).disabled(isLocked || host.isDisabled)
         Menu("Move to Group") {
             GroupChoices(model: model, current: host.groupID) { model.move(host, toGroup: $0) }
@@ -139,6 +141,46 @@ struct GroupChoices: View {
 }
 
 // MARK: Settings
+
+/// Whether tmux or screen keeps the session. An app setting, not part of the SSH config.
+private struct KeeperChoice: View {
+    let model: AppModel
+    let alias: String
+
+    var body: some View {
+        let keeper = model.keeper(of: alias)
+        VStack(alignment: .leading, spacing: 6) {
+            OptionGroup(title: "Terminal in SSH Editor") {
+                HStack {
+                    Text("Keep the session in")
+                    Spacer()
+                    Menu(keeper?.program.rawValue ?? "Nothing") {
+                        Toggle("Nothing", isOn: Binding { keeper == nil } set: { _ in model.setKeeper(nil, of: alias) })
+                        ForEach(SessionKeeper.Program.allCases) { program in
+                            Toggle(program.rawValue, isOn: Binding { keeper?.program == program } set: { _ in model.setKeeper(SessionKeeper(program, name: keeper?.name ?? "main"), of: alias) })
+                        }
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.borderless)
+                    .fixedSize()
+                }
+                .optionRow(isLast: keeper == nil)
+                if let keeper {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text("Session name").fixedSize()
+                        EditField(value: keeper.name, placeholder: "main", label: "Session name") { name in
+                            guard let new = SessionKeeper(keeper.program, name: name) else { return false }
+                            model.setKeeper(new, of: alias)
+                            return true
+                        }
+                    }
+                    .optionRow(isLast: true)
+                }
+            }
+            if let keeper { Text("Connecting joins this \(keeper.program.rawValue) session on the server, or starts it. Programs in it go on when the connection drops.").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
 
 private struct HostSettings: View {
     let model: AppModel
@@ -181,6 +223,7 @@ private struct HostSettings: View {
             OptionGroup(title: "Route") { route(own, resolution, isLocked) }
             OptionGroup(title: "Keys") { keys(own, resolution, isLocked) }
             forwards(own, resolution, isLocked)
+            KeeperChoice(model: model, alias: host.alias)
             others(own, resolution, isLocked)
         }
     }

@@ -11,6 +11,13 @@ enum SettingKey {
     static let groupOrder = "groupOrder"
     static let currentGroup = "currentGroup"
     static let terminalApp = "terminalApp"
+    static let terminalFont = "terminalFont"
+    static let terminalFontSize = "terminalFontSize"
+    static let terminalOptionIsMeta = "terminalOptionIsMeta"
+    /// Whether programs on a server may put text on the clipboard.
+    static let terminalServersCopy = "terminalServersCopy"
+    /// Hosts whose session tmux or screen keeps, such as `web1: tmux:main`.
+    static let sessionKeepers = "sessionKeepers"
     /// `Match exec` commands the user has allowed `ssh -G` to run.
     static let approvedCommands = "approvedCommands"
     /// Folders whose files another tool writes. Read-only in the app.
@@ -32,6 +39,9 @@ enum SettingKey {
     static func registerDefaults(in defaults: UserDefaults) {
         defaults.register(defaults: [
             swipeBetweenSpaces: true,
+            terminalFontSize: 13.0,
+            terminalOptionIsMeta: true,
+            terminalServersCopy: true,
             // Resume would photograph the window after every change; `MainWindowSetup` saves the frame instead.
             "ApplePersistenceIgnoreState": true,
         ])

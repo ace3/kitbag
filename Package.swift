@@ -4,6 +4,10 @@ import PackageDescription
 let package = Package(
     name: "SSHEditor",
     platforms: [.macOS(.v15)],
+    dependencies: [
+        // The terminal. An exact version, because it handles what servers send.
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.6", traits: []),
+    ],
     targets: [
         // Reads, edits and saves SSH config files. No UI code.
         .target(name: "SSHConfigKit"),
@@ -17,7 +21,7 @@ let package = Package(
         .executableTarget(name: "ssheditor-mcp", dependencies: ["AgentAccess"]),
         .executableTarget(
             name: "SSHEditor",
-            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess"],
+            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "SwiftTerm"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),

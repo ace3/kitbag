@@ -1,0 +1,134 @@
+import SSHRuntime
+import SwiftUI
+
+/// The connections open in the app, one per tab.
+struct TerminalPage: View {
+    let model: AppModel
+
+    var body: some View {
+        let terminals = model.terminals
+        if let session = terminals.selected {
+            VStack(spacing: 0) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 4) {
+                        ForEach(terminals.sessions) { TerminalTab(session: $0, isSelected: $0.id == session.id, terminals: terminals) }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                }
+                .scrollIndicators(.never)
+                Divider()
+                TerminalArea(screen: session.screen)
+                    .id(session.screenID)
+                    .padding(8)
+                    .background(Color(nsColor: .textBackgroundColor))
+                if case .ended(let code) = session.phase { EndedBar(model: model, session: session, code: code) }
+            }
+        } else {
+            ContentUnavailableView {
+                Label("No Open Connections", systemImage: "apple.terminal")
+            } description: {
+                Text("Choose “Open in SSH Editor” in a host’s menu, or press ⇧⌘O.")
+            } actions: {
+                if model.terminalApp != .builtIn {
+                    Button("Always Connect Here") { model.terminalApp = .builtIn }.glassButton()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct TerminalTab: View {
+    let session: TerminalSession
+    let isSelected: Bool
+    let terminals: TerminalsModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { terminals.selectedID = session.id } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(session.phase == .running ? Color.green : Color.secondary).frame(width: 7, height: 7)
+                    Text(session.alias).fontWeight(.medium)
+                    if !session.title.isEmpty { Text(session.title).foregroundStyle(.secondary).truncationMode(.middle).frame(maxWidth: 160) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(session.alias), \(session.phase == .running ? "open" : "ended")")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            Button("Close \(session.alias)", systemImage: "xmark") { terminals.close(session) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .foregroundStyle(.secondary)
+                .help("Close (⌘W)")
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(height: 26)
+        .background(isSelected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+private struct EndedBar: View {
+    let model: AppModel
+    let session: TerminalSession
+    let code: Int32?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                Image(systemName: "bolt.horizontal.circle").foregroundStyle(.secondary)
+                // ssh itself ends with 255, everything else is from the server.
+                Text(code == nil || code == 255 ? "The connection ended." : "The session ended with exit code \(code!).")
+                Spacer()
+                Button("Close") { model.terminals.close(session) }.glassButton()
+                Button("Reconnect") { model.openTerminal(session.alias, in: session) }.glassButton(prominent: true)
+            }
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+}
+
+/// Puts a session's view on the page. The view itself belongs to the session and outlives this.
+private struct TerminalArea: NSViewRepresentable {
+    let screen: TerminalScreen
+
+    func makeNSView(context: Context) -> Holder { Holder(screen) }
+    func updateNSView(_ holder: Holder, context: Context) {}
+
+    final class Holder: NSView {
+        private let screen: TerminalScreen
+
+        init(_ screen: TerminalScreen) {
+            self.screen = screen
+            super.init(frame: .zero)
+            addSubview(screen.view)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layout() {
+            super.layout()
+            // The server would redraw everything for a size that only exists while the page appears.
+            if screen.view.superview === self, bounds.width > 60, bounds.height > 40 { screen.view.frame = bounds }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            screen.applyColors(effectiveAppearance)
+            Task { screen.focus() }
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            screen.applyColors(effectiveAppearance)
+        }
+    }
+}

@@ -53,7 +53,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal
 
     var id: Self { self }
 
@@ -67,6 +67,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .agents: "Agents"
         case .tunnels: "Tunnels"
         case .doctor: "Doctor"
+        case .terminal: "Terminal"
         }
     }
 
@@ -80,6 +81,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .agents: "sparkles"
         case .tunnels: "cloud"
         case .doctor: "stethoscope"
+        case .terminal: "apple.terminal"
         }
     }
 }
@@ -139,6 +141,7 @@ final class AppModel {
     var prompt: NamePrompt?
     let vault: VaultModel
     let agents: AgentsModel
+    let terminals = TerminalsModel()
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
 
@@ -626,19 +629,14 @@ final class AppModel {
         set { withMutation(keyPath: \.terminalApp) { defaults.set(newValue.rawValue, forKey: SettingKey.terminalApp) } }
     }
 
-    static func isInstalled(_ app: TerminalApp) -> Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID) != nil }
+    static func isInstalled(_ app: TerminalApp) -> Bool { app.bundleID.map { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil } ?? true }
 
     func connect(_ host: HostEntry) {
         finishEditing()
-        guard loaded?.config.aliases.contains(host.alias) == true else {
-            notice = Notice(title: "Can’t Connect to “\(host.alias)” Yet", message: host.isDisabled ? "The host is turned off. Turn it on and save first." : "ssh only knows saved hosts. Review and save your changes first.")
-            return
-        }
-        if let key = guardedKey(of: host) {
-            notice = Notice(title: "“\(key.name)” Asks Before Each Use", message: "A terminal can’t use this key. To connect with it, turn off “Ask before each use” on the Vault page.")
-            return
-        }
-        let app = terminalApp
+        guard canConnect(to: host.alias) else { return }
+        // No other terminal can have a key that asks before each use.
+        let app = guardedKey(of: host) == nil ? terminalApp : .builtIn
+        if app == .builtIn { return openTerminal(host.alias) }
         Task {
             do {
                 try await Connector.connect(to: host.alias, in: app)
@@ -654,6 +652,58 @@ final class AppModel {
                 notice = Notice(title: "Couldn’t Open \(app.title)", message: message)
             }
         }
+    }
+
+    private func canConnect(to alias: String) -> Bool {
+        if loaded?.config.aliases.contains(alias) == true { return true }
+        let message = switch host(named: alias) {
+        case nil: "It is no longer in your SSH config."
+        case let host? where host.isDisabled: "The host is turned off. Turn it on and save first."
+        default: "ssh only knows saved hosts. Review and save your changes first."
+        }
+        notice = Notice(title: "Can’t Connect to “\(alias)”", message: message)
+        return false
+    }
+
+    /// Connects on the Terminal page, in a new tab or again in that of an ended session.
+    func openTerminal(_ alias: String, in old: TerminalSession? = nil) {
+        finishEditing()
+        guard canConnect(to: alias) else { return }
+        let configPath = isUserConfig ? nil : configPath, home = home
+        Task {
+            var agent: PrivateAgent?
+            if vault.items.contains(where: \.asksFirst) {
+                do {
+                    // Also finds the keys of the hosts on the way.
+                    let keys = vault.keys(at: try await RemoteTarget.find(alias, configPath: configPath, home: home).keyFiles)
+                    if let key = keys.first(where: \.asksFirst) {
+                        guard await UserCheck.isPresent("use the key “\(key.name)” to connect to “\(alias)”") else { return }
+                        agent = try await PrivateAgent(with: keys, lifetime: .seconds(120))
+                    }
+                } catch {
+                    notice = Notice(title: "Can’t Connect to “\(alias)”", message: (error as? ConfigRejected)?.message ?? explain(error))
+                    return
+                }
+            }
+            let keeper = keeper(of: alias)
+            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, agent: agent?.socket), keeper: keeper, agent: agent, home: home, in: old)
+            page = .terminal
+        }
+    }
+
+    func keeper(of alias: String) -> SessionKeeper? {
+        access(keyPath: \.keepers)
+        return keepers[alias].flatMap { SessionKeeper($0) }
+    }
+
+    func setKeeper(_ keeper: SessionKeeper?, of alias: String) { keepers[alias] = keeper?.text }
+
+    private var keepers: [String: String] {
+        get {
+            access(keyPath: \.keepers)
+            return defaults.dictionary(forKey: SettingKey.sessionKeepers) as? [String: String] ?? [:]
+        }
+        set { withMutation(keyPath: \.keepers) { defaults.set(newValue, forKey: SettingKey.sessionKeepers) } }
     }
 
     func copyCommand(_ host: HostEntry) {

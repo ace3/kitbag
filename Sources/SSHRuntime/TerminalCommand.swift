@@ -1,0 +1,52 @@
+import Foundation
+
+/// A program on the server that keeps a session going when the connection drops.
+public struct SessionKeeper: Equatable, Sendable {
+    public enum Program: String, CaseIterable, Identifiable, Sendable {
+        case tmux, screen
+        public var id: Self { self }
+    }
+
+    public let program: Program
+    public let name: String
+
+    /// `nil` if the name has characters a shell, tmux or screen could take for something else.
+    public init?(_ program: Program, name: String) {
+        guard !name.isEmpty, name.utf8.count <= 64, !name.hasPrefix("-"), name.utf8.allSatisfy({ c in
+            (0x30...0x39).contains(c) || (0x41...0x5A).contains(c) || (0x61...0x7A).contains(c) || c == 0x2D || c == 0x5F
+        }) else { return nil }
+        (self.program, self.name) = (program, name)
+    }
+
+    /// Such as `tmux:main`, for the app's settings.
+    public init?(_ text: String) {
+        let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let program = Program(rawValue: parts[0]) else { return nil }
+        self.init(program, name: parts[1])
+    }
+
+    public var text: String { "\(program.rawValue):\(name)" }
+
+    /// Joins the session, or starts it. Goes through a login shell, because tmux is often in a folder only that knows,
+    /// and through `sh`, because the login shell can be fish.
+    var command: String {
+        let join = switch program {
+        case .tmux: "tmux new-session -A -s \(name)"
+        case .screen: "screen -xRR \(name)"
+        }
+        return "exec $SHELL -l -c 'exec /bin/sh -c \"command -v \(program) >/dev/null 2>&1 && exec \(join); echo \(program) is not installed on this server.; exec \\$SHELL -l\"'"
+    }
+}
+
+/// What the app's own terminal runs.
+public enum TerminalCommand {
+    /// `agent` is the socket of a private ssh-agent, for keys that ask before each use. Nothing else may borrow such a
+    /// key then: not the server through agent forwarding, and no other program through a shared connection.
+    public static func arguments(for alias: String, configPath: String?, keeper: SessionKeeper?, agent: String?) -> [String] {
+        var options: [String] = []
+        if agent != nil { options += ["ForwardAgent=no", "ControlMaster=no", "ControlPath=none"] }
+        // ssh refuses a command of its own next to one from the config.
+        if keeper != nil { options += ["RemoteCommand=none", "RequestTTY=force"] }
+        return LoginShell.arguments(["/usr/bin/ssh"] + (configPath.map { ["-F", $0] } ?? []) + options.flatMap { ["-o", $0] } + ["--", alias] + (keeper.map { [$0.command] } ?? []), agent: agent)
+    }
+}

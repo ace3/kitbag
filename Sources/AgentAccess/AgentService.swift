@@ -194,9 +194,8 @@ public actor AgentService {
         // Nobody is there to answer a window that asks for a passphrase.
         environment["SSH_ASKPASS_REQUIRE"] = "never"
         let agent = keys.isEmpty ? nil : try await PrivateAgent(with: keys, lifetime: Self.commandTimeout + .seconds(60))
-        if let agent { environment["SSH_AUTH_SOCK"] = agent.socket }
         let result: Result<String, Error>
-        do { result = .success(try await run(target.arguments(running: line), in: home, environment, hiding: [], &entry)) } catch { result = .failure(error) }
+        do { result = .success(try await run(target.arguments(running: line, agent: agent?.socket), in: home, environment, hiding: [], &entry)) } catch { result = .failure(error) }
         await agent?.stop()
         return try result.get()
     }

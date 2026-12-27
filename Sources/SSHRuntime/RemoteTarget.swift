@@ -35,8 +35,19 @@ public struct RemoteTarget: Sendable, Equatable {
     }
 
     /// Runs one command there without a terminal. It opens nothing else, changes no known host, and asks nothing.
-    public func arguments(running command: String) -> [String] {
+    /// With `agent`, the socket of an ssh-agent to ask instead of the user's own.
+    public func arguments(running command: String, agent: String? = nil) -> [String] {
         let options = ConnectionTest.quietOptions + ["LogLevel=ERROR", "KnownHostsCommand=none", "ForkAfterAuthentication=no", "StdinNull=yes", "Tunnel=no"]
-        return ["/usr/bin/ssh"] + (configPath.map { ["-F", $0] } ?? []) + options.flatMap { ["-o", $0] } + ["--", alias, command]
+        return LoginShell.arguments(["/usr/bin/ssh"] + (configPath.map { ["-F", $0] } ?? []) + options.flatMap { ["-o", $0] } + ["--", alias, command], agent: agent)
+    }
+}
+
+/// Starts a program as a terminal would. An app opened from the Finder doesn't know the user's PATH, which
+/// a `ProxyCommand` such as `cloudflared …` needs.
+public enum LoginShell {
+    /// The program and its arguments stay separate words, so nothing in them is read as shell code.
+    public static func arguments(_ command: [String], agent: String? = nil) -> [String] {
+        // Set last, because the user's shell files may name an agent of their own.
+        ["/bin/zsh", "-l", "-c", "exec \"$0\" \"$@\""] + ["/usr/bin/env"] + (agent.map { ["SSH_AUTH_SOCK=\($0)"] } ?? []) + command
     }
 }

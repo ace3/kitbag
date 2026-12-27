@@ -59,6 +59,11 @@ private final class TestServer: @unchecked Sendable {
         #expect(await service.answer(client: "Test", tool: "list_hosts", arguments: .object([])).text == (try json(#"{"hosts":["web"]}"#)).pretty)
         #expect(await run("true", on: "inner").text.hasPrefix("No server called “inner” is shared"))
         #expect(await host.asked.isEmpty)
+        // The user's own agent and programs, as a terminal has them.
+        try Data("export SSH_AUTH_SOCK=/not/there\nexport PATH=\"$PATH:\(server.folder.path)/bin\"\n".utf8).write(to: URL(fileURLWithPath: server.folder.path + "/.zprofile"))
+        try FileManager.default.createDirectory(atPath: server.folder.path + "/bin", withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(atPath: server.folder.path + "/bin/my-route", withDestinationPath: "/usr/bin/nc")
+        try server.write("  ProxyCommand my-route %h %p")
 
         await host.set(.allowed(remember: true))
         let answer = await run("echo \"$SSH_CONNECTION\" | cut -c1-9; echo \"it's\"; exit 4")
@@ -73,7 +78,7 @@ private final class TestServer: @unchecked Sendable {
         // Remembered, but not once ssh would go elsewhere.
         #expect(await !run("echo \"$SSH_CONNECTION\" | cut -c1-9; echo \"it's\"; exit 4").isError)
         #expect(await host.asked.count == 1)
-        try server.write("  Compression yes")
+        try server.write("  ProxyCommand my-route %h %p\n  Compression yes")
         #expect(await run("echo \"$SSH_CONNECTION\" | cut -c1-9; echo \"it's\"; exit 4").isError)
         #expect(await host.asked.count == 2)
 

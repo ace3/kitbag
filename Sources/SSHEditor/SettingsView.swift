@@ -8,8 +8,9 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings(model: model).tabItem { Label("General", systemImage: "gearshape") }
+            TerminalSettingsView(model: model).tabItem { Label("Terminal", systemImage: "apple.terminal") }
             LookSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }
-            CommandSettings(model: model).tabItem { Label("Commands", systemImage: "terminal") }
+            CommandSettings(model: model).tabItem { Label("Commands", systemImage: "checklist") }
         }
         .frame(width: 520)
         .modifier(Themed())
@@ -23,9 +24,6 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            Picker("Connect in", selection: Binding { model.terminalApp } set: { model.terminalApp = $0 }) {
-                ForEach(TerminalApp.allCases.filter(AppModel.isInstalled)) { Text($0.title).tag($0) }
-            }
             Toggle("Swipe the sidebar to change groups", isOn: $swipes)
             Toggle("Show a hidden sidebar when pointing at the edge", isOn: $peeks)
             LabeledContent("Backups") {
@@ -58,6 +56,36 @@ private struct GeneralSettings: View {
         panel.showsHiddenFiles = true
         panel.directoryURL = URL(fileURLWithPath: "\(model.home)/.ssh")
         if panel.runModal() == .OK, let path = panel.url?.path { model.scriptFolders.append(path) }
+    }
+}
+
+private struct TerminalSettingsView: View {
+    let model: AppModel
+    @AppStorage(SettingKey.terminalFont) private var font = ""
+    @AppStorage(SettingKey.terminalFontSize) private var size = 13.0
+    @AppStorage(SettingKey.terminalOptionIsMeta) private var optionIsMeta = true
+    @AppStorage(SettingKey.terminalServersCopy) private var serversCopy = true
+
+    var body: some View {
+        Form {
+            Picker("Connect in", selection: Binding { model.terminalApp } set: { model.terminalApp = $0 }) {
+                ForEach(TerminalApp.allCases.filter(AppModel.isInstalled)) { Text($0.title).tag($0) }
+            }
+            Section {
+                Picker("Font", selection: $font) {
+                    Text("System").tag("")
+                    ForEach(TerminalSettings.families, id: \.self) { Text($0).tag($0) }
+                }
+                Stepper("Size: \(Int(size))", value: $size, in: TerminalSettings.sizes)
+                Toggle("Use Option as the Meta key", isOn: $optionIsMeta)
+                Toggle("Let servers copy to the clipboard", isOn: $serversCopy)
+            } header: { Text("Terminal in SSH Editor") } footer: {
+                Text("tmux and editors on a server copy this way. Servers can never read the clipboard.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: [font, "\(size)", "\(optionIsMeta)"]) { model.terminals.applySettings() }
     }
 }
 

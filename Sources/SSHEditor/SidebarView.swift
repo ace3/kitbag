@@ -92,6 +92,7 @@ private struct SpacePage: View {
         let count = switch page {
         case .hosts: model.hostCount(in: space)
         case .doctor: model.findings.count
+        case .terminal: model.terminals.sessions.count
         default: 0
         }
         return count == 0 ? nil : "\(count)"

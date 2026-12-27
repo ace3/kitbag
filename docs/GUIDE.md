@@ -5,6 +5,7 @@
 - [Save, undo and restore](#save-undo-and-restore)
 - [Choose how a host connects](#choose-how-a-host-connects)
 - [Connect and test](#connect-and-test)
+- [Use the built-in terminal](#use-the-built-in-terminal)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
 - [Let AI agents use secrets and servers](#let-ai-agents-use-secrets-and-servers)
@@ -65,11 +66,23 @@ Some servers block an address for a short time after many connections that never
 
 ## Connect and test
 
-**Connect** (⌘O) opens a tab in iTerm or Terminal and runs `ssh <host>`. macOS asks once for permission.
+**Connect** (⌘O) opens a tab in iTerm or Terminal and runs `ssh <host>`. macOS asks once for permission. To connect inside SSH Editor instead, see [the built-in terminal](#use-the-built-in-terminal).
 
 **Test** signs in to each host on the way and leaves again. It never accepts a new host key; for a new server, connect once in the terminal and compare the fingerprint.
 
 ![A passed connection test](images/test.png)
+
+## Use the built-in terminal
+
+Choose **Open in SSH Editor** in a host's **…** menu, or press ⇧⌘O. The connection opens in a tab on the **Terminal** page. To make **Connect** always do this, choose **SSH Editor** under **Settings › Terminal › Connect in**.
+
+It runs the same `ssh` with the same config, so routes, keys and questions such as a new host key work as in any terminal. Connections stay open while you use other pages. Quitting closes them.
+
+**Keep a session with tmux or screen.** In the host's settings, set **Keep the session in** to `tmux` or `screen` and give the session a name. Connecting then joins that session, or starts it. If the connection drops, click **Reconnect** and go on where you were. The program has to be installed on the server. This is a setting of SSH Editor, not part of your SSH config.
+
+**Keys that ask before each use** work here, after Touch ID. For such a connection, agent forwarding and shared connections are off, so nothing else can use the key.
+
+**What a server can do.** Programs there can put text on your clipboard, which tmux uses to copy. You can turn that off in the settings. They can never read your clipboard, and only web links open with a ⌘-click.
 
 ## Move your keys into the vault
 
@@ -164,7 +177,7 @@ The question shows the command, the address, the hosts on the way, and any progr
 
 An agent's command can't answer questions, accept a new host key or open tunnels. Connect once yourself before you share a new server. After 10 minutes the connection is closed, but the server may let the command go on.
 
-A key in the vault normally goes to macOS's `ssh-agent`, where every program of yours can use it, agents included. To prevent that, turn on **Ask before each use** for the key on the **Vault** page. SSH Editor then uses it only for a command or connection test you approved. Terminals, git and other programs can't use it any more.
+A key in the vault normally goes to macOS's `ssh-agent`, where every program of yours can use it, agents included. To prevent that, turn on **Ask before each use** for the key on the **Vault** page. SSH Editor then uses it only for a command, connection test or [built-in terminal](#use-the-built-in-terminal) connection you approved. Other terminals, git and other programs can't use it any more.
 
 The log on the **Agents** page shows what was asked for and what you decided. It is kept for 90 days on this Mac, without values or output.
 
@@ -216,6 +229,7 @@ This protects the file if someone copies it or gets into your Dropbox or bucket.
 Press ⌘, to open them.
 
 - **Read-only folders** (General): for config files that a script or another tool writes. Their hosts are shown but locked until you unlock them.
+- **Terminal:** where **Connect** opens, and the font, Option key and clipboard of the built-in terminal.
 - **Commands:** the `Match exec` commands you have allowed.
 - **Appearance:** light or dark, accent color, and window style.
 
@@ -227,10 +241,13 @@ Press ⌘, to open them.
 | ⌘N, ⇧⌘N | New host, new group |
 | ⌘S | Review and save |
 | ⌘Z, ⇧⌘Z | Undo, redo |
-| ⌘O | Connect |
+| ⌘O, ⇧⌘O | Connect, open in SSH Editor |
 | ⇧⌘C | Copy the ssh command |
 | ⌘D | Duplicate the host |
-| ⌘1 to ⌘8 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor |
+| ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
+| ⌘T, ⌘W | In the terminal: new tab with the same host, close tab |
+| ⇧⌘[, ⇧⌘] | In the terminal: previous or next tab |
+| ⌘F, ⌘+, ⌘- | In the terminal: find, bigger or smaller text |
 | ⌥⌘1, ⌥⌘2, … | Go to a group |
 | ⌥⌘←, ⌥⌘→ | Previous or next group |
 | ⌃⌘S | Show or hide the sidebar |

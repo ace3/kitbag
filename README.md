@@ -8,6 +8,7 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 - **Checks edits with `ssh` itself.** If a change would also affect other hosts, the app says so before you save.
 - **Knows routes.** Direct, through a jump host, or through Cloudflare (`cloudflared access`). The Auto route goes straight to a server while you are on its network, and the other way when you aren't.
 - **Tests each hop.** You see whether the jump host, the host key or the login is the problem.
+- **Built-in terminal.** Connect in tabs inside the app, or in iTerm or Terminal. It can keep a session in tmux or screen on the server and rejoin it after the connection drops.
 - **Encrypted key vault.** Private keys live in one encrypted file. Unlocking it lends them to macOS's `ssh-agent`, so they work in every program. It can sync through Dropbox, iCloud Drive or an S3 bucket.
 - **Secrets.** The same vault keeps passwords, tokens and other values as JSON, at paths such as `myapp/staging/db`, with their last 10 versions. It imports `.env` files, JSON, and what HashiCorp Vault's `vault kv get -format=json` prints.
 - **AI agents (experimental).** Claude Code, Codex and other MCP agents can run commands with secrets they never see, and on servers without getting a key. You choose what they know about, and approve each use with Touch ID. Off by default.
@@ -31,7 +32,7 @@ shasum -a 256 -c SSH-Editor.zip.sha256
 
 ## Guide
 
-**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the key vault, secrets, AI agents and sync.
+**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the terminal, the key vault, secrets, AI agents and sync.
 
 ## Privacy
 
@@ -41,7 +42,7 @@ The vault's code hasn't had an independent security review. How it encrypts is d
 
 ## Build it yourself
 
-Needs Xcode 26. There are no other dependencies.
+Needs Xcode 26. The build downloads one library, [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
 
 ```bash
 git clone https://github.com/ace3/ssh-editor.git
@@ -55,7 +56,7 @@ This puts the app in `~/Applications`. Run the tests with `swift test`. They use
 
 ## Credits
 
-The interface is adapted from [OpenBoard](https://github.com/igorsyrbu/openboard) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Groups are saved in the same format as [SSH Config Editor](https://www.hejki.org/ssheditor/), so configs from that app keep their groups. SSH Editor isn't affiliated with either project.
+The interface is adapted from [OpenBoard](https://github.com/igorsyrbu/openboard) (MIT), and the terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Groups are saved in the same format as [SSH Config Editor](https://www.hejki.org/ssheditor/), so configs from that app keep their groups. SSH Editor isn't affiliated with either project.
 
 ## License
 

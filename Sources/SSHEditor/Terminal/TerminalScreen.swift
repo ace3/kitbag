@@ -1,0 +1,126 @@
+import AppKit
+import SwiftTerm
+
+/// A terminal running one program. The only file that knows SwiftTerm, so another terminal could take its place.
+final class TerminalScreen {
+    var view: NSView { terminal }
+    /// With the exit code, or `nil` if a signal ended the program.
+    var onEnd: (Int32?) -> Void = { _ in }
+    var onTitle: (String) -> Void = { _ in }
+
+    private let terminal: LocalProcessTerminalView
+    private let link: TerminalLink
+    private let process = TerminalProcess()
+
+    init() {
+        terminal = LocalProcessTerminalView(frame: CGRect(x: 0, y: 0, width: 800, height: 500))
+        link = TerminalLink(terminal)
+        // Replaces the view as its own delegate, which would let a server read the clipboard.
+        terminal.terminalDelegate = link
+        terminal.processDelegate = process
+        // The files that a server names are not on this Mac.
+        terminal.resolvesLinksAgainstShellDirectory = false
+        // Yellow or white text would vanish on a light background.
+        terminal.minimumContrastRatio = 3
+        process.onEnd = { [weak self] in self?.onEnd($0) }
+        link.onTitle = { [weak self] in self?.onTitle($0) }
+        applySettings()
+    }
+
+    func applySettings() {
+        let font = TerminalSettings.font
+        if terminal.font != font { terminal.font = font }
+        terminal.optionAsMetaKey = UserDefaults.standard.bool(forKey: SettingKey.terminalOptionIsMeta)
+    }
+
+    func start(_ arguments: [String], environment: [String: String], folder: String) {
+        terminal.startProcess(executable: arguments[0], args: Array(arguments.dropFirst()), environment: environment.map { "\($0.key)=\($0.value)" }, currentDirectory: folder)
+    }
+
+    func stop() {
+        terminal.terminate()
+        _ = terminal.updateUiClosed()
+    }
+
+    /// With the colors as they are now, because SwiftTerm keeps those of the look it started in.
+    func applyColors(_ look: NSAppearance) {
+        look.performAsCurrentDrawingAppearance {
+            func fixed(_ color: NSColor) -> NSColor { color.usingColorSpace(.sRGB) ?? color }
+            terminal.nativeForegroundColor = fixed(.textColor)
+            terminal.nativeBackgroundColor = fixed(.textBackgroundColor)
+            terminal.caretColor = fixed(.controlAccentColor)
+            terminal.selectedTextBackgroundColor = fixed(.selectedTextBackgroundColor)
+        }
+    }
+
+    func focus() { terminal.window?.makeFirstResponder(terminal) }
+
+    func find(_ action: NSTextFinder.Action) {
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        terminal.performTextFinderAction(item)
+    }
+
+    #if DEBUG
+    var text: String { String(decoding: terminal.getBufferAsData(), as: UTF8.self) }
+    #endif
+}
+
+/// Decides what the server may do outside of the terminal.
+private final class TerminalLink: TerminalViewDelegate {
+    private unowned let view: LocalProcessTerminalView
+    var onTitle: (String) -> Void = { _ in }
+
+    init(_ view: LocalProcessTerminalView) { self.view = view }
+
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { view.sizeChanged(source: source, newCols: newCols, newRows: newRows) }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) { view.send(source: source, data: data) }
+    func setTerminalTitle(source: TerminalView, title: String) { onTitle(title) }
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func scrolled(source: TerminalView, position: Double) {}
+    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+
+    /// tmux and editors use this to copy.
+    func clipboardCopy(source: TerminalView, content: Data) {
+        guard UserDefaults.standard.bool(forKey: SettingKey.terminalServersCopy), let text = String(data: content, encoding: .utf8), !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Never: it may hold a password.
+    func clipboardRead(source: TerminalView) -> Data? { nil }
+    func kittyClipboardCapabilities(source: TerminalView) -> KittyClipboardCapabilities { [] }
+
+    /// Only web pages. Other links could open an app or a file on this Mac.
+    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+        guard let scheme = URL(string: request.link)?.scheme?.lowercased(), ["http", "https"].contains(scheme) else { return }
+        request.openDefault()
+    }
+}
+
+private final class TerminalProcess: LocalProcessTerminalViewDelegate {
+    var onEnd: (Int32?) -> Void = { _ in }
+
+    func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
+    func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func processTerminated(source: TerminalView, exitCode: Int32?) { onEnd(exitCode) }
+    func processFailedToStart(source: TerminalView, error: LocalProcessError) { onEnd(nil) }
+}
+
+enum TerminalSettings {
+    static let sizes = 8.0...32.0
+
+    static var size: Double { UserDefaults.standard.double(forKey: SettingKey.terminalFontSize).clamped(to: sizes) }
+
+    static var font: NSFont {
+        let name = UserDefaults.standard.string(forKey: SettingKey.terminalFont) ?? ""
+        return (name.isEmpty ? nil : NSFontManager.shared.font(withFamily: name, traits: .fixedPitchFontMask, weight: 5, size: size) ?? NSFont(name: name, size: size))
+            ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    static var families: [String] {
+        let names = NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []
+        return Set(names.compactMap { NSFont(name: $0, size: 12)?.familyName }.filter { !$0.hasPrefix(".") }).sorted()
+    }
+}

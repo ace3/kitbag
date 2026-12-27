@@ -56,6 +56,7 @@ public struct Vault: Sendable {
         var shares: [Share]?
         /// Hosts agents may ask to use, by the name in the config.
         var hosts: [Share]?
+        var logins: [Login]?
         /// The vault key from before the last password change, until the change has reached the cloud.
         var previousKey: Data?
 
@@ -65,6 +66,7 @@ public struct Vault: Sendable {
             if secrets != nil || other.secrets != nil { secrets = Vault.merged(secrets ?? [], other.secrets ?? []) }
             if shares != nil || other.shares != nil { shares = Share.merged(shares ?? [], other.shares ?? []) }
             if hosts != nil || other.hosts != nil { hosts = Share.merged(hosts ?? [], other.hosts ?? []) }
+            if logins != nil || other.logins != nil { logins = Vault.merged(logins ?? [], other.logins ?? []) }
         }
     }
 
@@ -141,6 +143,17 @@ public struct Vault: Sendable {
     mutating func setHostShares(_ hosts: [Share]) throws {
         try raiseFormat(to: VaultFile.secretsFormat)
         contents.hosts = hosts
+        try seal()
+    }
+
+    /// The same for logins, which versions before 1.6 would drop.
+    public var holdsLogins: Bool { file.format >= VaultFile.loginsFormat }
+
+    var allLogins: [Login] { contents.logins ?? [] }
+
+    mutating func setLogins(_ logins: [Login]) throws {
+        try raiseFormat(to: VaultFile.loginsFormat)
+        contents.logins = logins
         try seal()
     }
 
@@ -253,13 +266,13 @@ public struct Vault: Sendable {
         if contents != before || hasNewHeader { try seal() }
         var same = theirs
         same.take(Contents(items: []))
-        return contents.items != same.items || allSecrets != same.secrets ?? [] || allShares != same.shares ?? [] || allHostShares != same.hosts ?? [] || other.wrappedKey != file.wrappedKey
+        return contents.items != same.items || allSecrets != same.secrets ?? [] || allShares != same.shares ?? [] || allHostShares != same.hosts ?? [] || allLogins != same.logins ?? [] || other.wrappedKey != file.wrappedKey
     }
 
     /// Moves everything here into another copy or another vault, which stays what it is.
     mutating func join(_ data: Data, password: String) throws {
         var other = try Vault(data: data, password: password)
-        if holdsSecrets { try other.raiseFormat(to: VaultFile.secretsFormat) }
+        try other.raiseFormat(to: file.format)
         other.contents.take(contents)
         try other.seal()
         self = other

@@ -160,7 +160,7 @@ final class AgentsModel {
 extension AgentsModel: nonisolated AgentHost {
     func vault() async -> VaultAccess {
         // A request may still be on its way when access is turned off.
-        isOn && vault.phase == .unlocked ? .open(secrets: vault.secrets, sharedFolders: vault.sharedFolders) : .locked
+        isOn && vault.phase == .unlocked ? .open(secrets: vault.secrets + vault.logins.filter(\.isShared).map { $0.asSecret() }, sharedFolders: vault.sharedFolders) : .locked
     }
 
     func ask(_ approval: Approval) async -> Decision {

@@ -15,7 +15,7 @@ struct MenuBarMenu: View {
 
     var body: some View {
         if model.vault.phase == .unlocked {
-            Button("Lock the Vault") { model.vault.leaveDraft(orShow: { open(.secrets) }) { Task { await model.vault.lock() } } }
+            Button("Lock the Vault") { model.vault.leaveDraft(orShow: { open(.secrets) }) { model.vault.leaveLogin(orShow: { open(.logins) }) { Task { await model.vault.lock() } } } }
         } else {
             Button("Unlock the Vault…") { open(.vault) }
         }

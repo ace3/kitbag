@@ -96,6 +96,7 @@ struct ContentView: View {
         .modifier(NamePromptAlert(model: model))
         .modifier(PassphrasePrompt(model: model))
         .modifier(SecretQuestions(vault: model.vault))
+        .modifier(LoginQuestions(vault: model.vault))
         .task { await model.vault.refresh() }
         .task { await model.reload() }
         // Catches what the file watcher can't see, such as the old app being opened.

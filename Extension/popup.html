@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SSH Editor</title>
+<link rel="stylesheet" href="popup.css">
+<body>
+<header><strong id="site">SSH Editor</strong><button id="new" class="link" hidden>New login</button></header>
+<main id="main" aria-live="polite"></main>
+<form id="form" hidden>
+  <label>Title <input id="title" autocomplete="off"></label>
+  <label>Username <input id="username" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Password <input id="password" type="password" autocomplete="off" placeholder="Leave empty to make one"></label>
+  <div class="buttons"><button type="button" id="cancel">Cancel</button><button class="primary">Save and Fill</button></div>
+</form>
+<p id="note" role="status"></p>
+<script src="fill.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

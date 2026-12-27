@@ -135,7 +135,7 @@ public final class MCPServer: @unchecked Sendable {
     static let tools = try! JSONValue(parsing: """
     [
       {"name": "list_secrets", "title": "List secrets",
-       "description": "Lists the secrets the user shares with agents: their paths and the names of their fields, never the values. Needs no approval.",
+       "description": "Lists the secrets the user shares with agents: their paths and the names of their fields, never the values. A path that starts with login: is a login for a website or an app, and its field code is the one-time code of the moment it is used. Needs no approval.",
        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
        "annotations": {"readOnlyHint": true, "openWorldHint": false}},
       {"name": "run_command", "title": "Run a command with secrets",

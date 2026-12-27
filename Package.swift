@@ -17,16 +17,21 @@ let package = Package(
         .target(name: "SSHVault", dependencies: ["SSHRuntime"]),
         // What AI agents can ask for, over MCP, and the rules for answering.
         .target(name: "AgentAccess", dependencies: ["SSHRuntime", "SSHVault"]),
+        // Fills logins in Chrome.
+        .target(name: "BrowserAccess", dependencies: ["AgentAccess", "SSHVault"]),
+        // Started by Chrome; passes the extension's requests on to the app.
+        .executableTarget(name: "ssheditor-browser", dependencies: ["AgentAccess", "BrowserAccess", "SSHVault"]),
         // Started by an agent; passes its requests on to the app.
         .executableTarget(name: "ssheditor-mcp", dependencies: ["AgentAccess"]),
         .executableTarget(
             name: "SSHEditor",
-            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "SwiftTerm"],
+            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "SwiftTerm"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
         .testTarget(name: "SSHRuntimeTests", dependencies: ["SSHRuntime", "SSHConfigKit"]),
         .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"]),
+        .testTarget(name: "BrowserAccessTests", dependencies: ["BrowserAccess", "AgentAccess", "SSHVault"]),
         .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHRuntime", "SSHVault"]),
     ]
 )

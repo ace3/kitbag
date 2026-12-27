@@ -29,6 +29,8 @@ enum SettingKey {
     static let vaultOrigins = "vaultOrigins"
     /// Whether AI agents may ask for secrets.
     static let agentAccess = "agentAccess"
+    /// Whether the extension in Chrome may ask for logins.
+    static let browserAccess = "browserAccess"
     static let sidebarAutoHides = "sidebarAutoHides"
     static let foldedSidebarSections = "foldedSidebarSections"
     static let pageFrame = "pageFrame"

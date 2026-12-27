@@ -1,6 +1,6 @@
 # SSH Editor
 
-A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, shows where a connection fails, and keeps your private keys and other secrets in an encrypted vault.
+A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, shows where a connection fails, and keeps your private keys, passwords and other secrets in an encrypted vault.
 
 ![The host list with one host open](docs/images/hosts.png)
 
@@ -11,6 +11,7 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 - **Built-in terminal.** Connect in tabs inside the app, or in iTerm or Terminal. It can keep a session in tmux or screen on the server and rejoin it after the connection drops.
 - **Encrypted key vault.** Private keys live in one encrypted file. Unlocking it lends them to macOS's `ssh-agent`, so they work in every program. It can sync through Dropbox, iCloud Drive or an S3 bucket.
 - **Secrets.** The same vault keeps passwords, tokens and other values as JSON, at paths such as `myapp/staging/db`, with their last 10 versions. It imports `.env` files, JSON, and what HashiCorp Vault's `vault kv get -format=json` prints.
+- **Passwords.** Logins with one-time codes, custom fields and a password generator, in the same vault. A Chrome extension fills them when you click it, and does nothing otherwise, so it can run next to 1Password or LastPass. Imports CSV files from other password managers.
 - **AI agents (experimental).** Claude Code, Codex and other MCP agents can run commands with secrets they never see, and on servers without getting a key. You choose what they know about, and approve each use with Touch ID. Off by default.
 - **Also:** known hosts, key files, port forwarding, a history for each host, a list of Cloudflare tunnels, and a Doctor that finds common config mistakes.
 
@@ -32,7 +33,7 @@ shasum -a 256 -c SSH-Editor.zip.sha256
 
 ## Guide
 
-**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the terminal, the key vault, secrets, AI agents and sync.
+**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the terminal, the key vault, secrets, passwords, AI agents and sync.
 
 ## Privacy
 

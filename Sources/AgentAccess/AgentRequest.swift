@@ -14,7 +14,7 @@ public struct SecretReference: Hashable, Sendable, CustomStringConvertible {
 
     public init(_ text: String) throws {
         let parts = text.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        guard Secret.isValidPath(parts[0]), parts.count == 1 || !parts[1].isEmpty, !Shown.hasHiddenCharacters(text), text.utf8.count <= 500 else {
+        guard Secret.isValidPath(parts[0].hasPrefix(Login.agentPrefix) ? String(parts[0].dropFirst(Login.agentPrefix.count)) : parts[0]), parts.count == 1 || !parts[1].isEmpty, !Shown.hasHiddenCharacters(text), text.utf8.count <= 500 else {
             throw AgentError("A secret is named like myapp/staging/db#password.")
         }
         path = parts[0]

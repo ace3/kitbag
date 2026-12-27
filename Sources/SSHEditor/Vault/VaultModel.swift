@@ -33,6 +33,7 @@ final class VaultModel {
     private(set) var phase: Phase
     private(set) var items: [VaultItem] = []
     private(set) var secrets: [Secret] = []
+    private(set) var logins: [Login] = []
     /// What agents may see, with everything inside.
     private(set) var sharedFolders: [String] = []
     private(set) var sharedHosts: [String] = []
@@ -44,6 +45,10 @@ final class VaultModel {
     /// What to do once the user has agreed to the file format that older versions refuse.
     var afterUpgrading: (() -> Void)?
     var isImporting = false
+    /// The same three for logins.
+    var loginDraft: LoginDraft?
+    var afterDiscardingLogin: (() -> Void)?
+    var afterUpgradingForLogins: (() -> Void)?
     /// Fingerprints of the keys ssh can use now.
     private(set) var available: Set<String> = []
     private(set) var hasAgent = true
@@ -62,6 +67,7 @@ final class VaultModel {
     private var file: URL { folder.appending(path: "vault.json") }
     /// The vault as it was before its first secret, for going back to an older version of the app.
     private var beforeSecrets: URL { folder.appending(path: "before-secrets.json") }
+    private var beforeLogins: URL { folder.appending(path: "before-logins.json") }
 
     init(home: String, defaults: UserDefaults) {
         self.defaults = defaults
@@ -136,10 +142,12 @@ final class VaultModel {
         vault = nil
         items = []
         secrets = []
+        logins = []
         sharedFolders = []
         sharedHosts = []
         onLock()
         (draft, afterDiscarding, afterUpgrading, isImporting) = (nil, nil, nil, false)
+        (loginDraft, afterDiscardingLogin, afterUpgradingForLogins) = (nil, nil, nil)
         if phase == .unlocked { phase = .locked }
         syncState = .idle
         let lent = self.lent
@@ -247,7 +255,7 @@ final class VaultModel {
             await MainActor.run { isDone = true }
         }
         // The copies from before still open with the old password.
-        if isDone { for copy in [folder.appending(path: "previous.json"), beforeSecrets] { try? FileManager.default.removeItem(at: copy) } }
+        if isDone { for copy in [folder.appending(path: "previous.json"), beforeSecrets, beforeLogins] { try? FileManager.default.removeItem(at: copy) } }
         return isDone
     }
 
@@ -380,6 +388,72 @@ final class VaultModel {
         shareLater()
     }
 
+    // MARK: Logins
+
+    var holdsLogins: Bool { vault?.holdsLogins == true }
+
+    /// Asks first when a login's edits would be lost.
+    func leaveLogin(orShow show: () -> Void = {}, then action: @escaping () -> Void) {
+        guard loginDraft?.isChanged == true else { return action() }
+        show()
+        afterDiscardingLogin = action
+    }
+
+    /// Asks first when this would be the vault's first login.
+    func prepareForLogins(then action: @escaping () -> Void) {
+        if vault?.holdsLogins == false { afterUpgradingForLogins = action } else { action() }
+    }
+
+    func openLogin(_ login: Login?) {
+        guard login == nil || login?.id != loginDraft?.id else { return }
+        leaveLogin { self.loginDraft = login.map(LoginDraft.init) }
+    }
+
+    func save(_ draft: LoginDraft) async {
+        guard draft.canSave else { return }
+        let content = draft.content
+        if let id = draft.id {
+            if await change("Save the Login", { try $0.setLogin(id, to: content) }) { draft.saved(as: id, content) }
+        } else {
+            let known = Set(logins.map(\.id))
+            guard await change("Save the Login", { try $0.addLogin(content) }) else { return }
+            if let id = logins.first(where: { !known.contains($0.id) && $0.content == content })?.id { draft.saved(as: id, content) }
+        }
+    }
+
+    func restore(_ version: Login.Version, of login: Login) async {
+        let content = version.content
+        if await change("Restore the Version", { try $0.setLogin(login.id, to: content) }), loginDraft?.id == login.id {
+            loginDraft = logins.first { $0.id == login.id }.map(LoginDraft.init)
+        }
+    }
+
+    func delete(_ login: Login) async {
+        if await change("Delete the Login", { try $0.deleteLogin(login.id) }), loginDraft?.id == login.id { loginDraft = nil }
+    }
+
+    func setLogin(_ login: Login, shared: Bool) async { await change(shared ? "Share the Login" : "Stop Sharing") { try $0.setLogin(login.id, sharedWithAgents: shared) } }
+
+    func setLogin(_ login: Login, readable: Bool) async { await change("Change the Login") { try $0.setLogin(login.id, readableByAgents: readable) } }
+
+    /// For Chrome, which gets the problem as an answer instead of an alert here.
+    func addFromBrowser(_ content: Login.Content) async throws {
+        await waitForTurn()
+        defer { isBusy = false }
+        _ = try await apply { try $0.addLogin(content) }
+        shareLater()
+    }
+
+    /// From a CSV file of another password manager.
+    func importLogins(_ url: URL) async {
+        do {
+            let found = try await Task.detached { try LoginImport(String(contentsOf: url, encoding: .utf8)) }.value, new = found.new(besides: logins.map(\.content))
+            guard await change("Import the Logins", { try $0.addLogins(new) }) else { return }
+            let known = found.logins.count - new.count
+            notice = Notice(title: new.isEmpty ? "Nothing New to Import" : new.count == 1 ? "1 Login Was Imported" : "\(new.count) Logins Were Imported", message: (known == 0 ? "" : "\(known) of the file were already here. ") + "Delete “\(url.lastPathComponent)” now, because anyone can read the passwords in it.")
+        } catch { fail("Import the Logins", error) }
+    }
+
     private func fail(_ name: String, _ error: Error) { notice = Notice(title: "Can’t \(name)", message: explain(error)) }
 
     // MARK: Changing and saving
@@ -445,9 +519,9 @@ final class VaultModel {
         if files.fileExists(atPath: file.path) {
             try? files.removeItem(at: before)
             try files.copyItem(at: file, to: before)
-            if new.holdsSecrets, vault?.holdsSecrets == false {
-                try? files.removeItem(at: beforeSecrets)
-                try files.copyItem(at: file, to: beforeSecrets)
+            for (isFirst, copy) in [(new.holdsSecrets && vault?.holdsSecrets == false, beforeSecrets), (new.holdsLogins && vault?.holdsLogins == false, beforeLogins)] where isFirst {
+                try? files.removeItem(at: copy)
+                try files.copyItem(at: file, to: copy)
             }
         }
         guard rename(next.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
@@ -457,10 +531,14 @@ final class VaultModel {
     private func publish() {
         items = vault?.items ?? []
         secrets = vault?.secrets ?? []
+        logins = vault?.logins ?? []
         sharedFolders = vault?.sharedFolders ?? []
         sharedHosts = vault?.sharedHosts ?? []
         if let draft, let id = draft.id {
             if let secret = secrets.first(where: { $0.id == id }) { draft.update(from: secret) } else if !draft.isChanged { self.draft = nil }
+        }
+        if let loginDraft, let id = loginDraft.id {
+            if let login = logins.first(where: { $0.id == id }) { loginDraft.update(from: login) } else if !loginDraft.isChanged { self.loginDraft = nil }
         }
         do { try PublicKeyFiles.write(items, to: publicFolder) } catch { notice = Notice(title: "Can’t Write the Public Keys", message: explain(error)) }
     }
@@ -530,6 +608,9 @@ final class VaultModel {
         case VaultError.notAnObject: "A secret needs named fields: { \"name\": \"value\" }."
         case VaultError.tooLarge: "It is larger than \(Secret.maximumSize / 1024) KB."
         case VaultError.invalidName: "Use letters, numbers, dots, dashes and underscores for the name."
+        case LoginImport.Problem.empty: "The file has no logins."
+        case LoginImport.Problem.unknownColumns: "Its first line has to name the columns, with one called “password”."
+        case LoginImport.Problem.openQuote: "It isn’t a complete CSV file: a quotation mark has no partner."
         case KeyError.wrongPassphrase: "The key’s passphrase is wrong."
         case KeyError.needsPassphrase: "The key has a passphrase."
         case KeyError.notAKey: "The file isn’t a private key that ssh understands."

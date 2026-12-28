@@ -33,7 +33,7 @@ let package = Package(
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
         .testTarget(name: "SSHRuntimeTests", dependencies: ["SSHRuntime", "SSHConfigKit"]),
         .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"], resources: [.copy("ssh-editor-1.6-vault.json")]),
-        .testTarget(name: "RemoteFilesTests", dependencies: ["RemoteFiles", "SSHRuntime"]),
+        .testTarget(name: "RemoteFilesTests", dependencies: ["RemoteFiles", "SSHRuntime"], resources: [.copy("fake-s3.py")]),
         .testTarget(name: "BrowserAccessTests", dependencies: ["BrowserAccess", "AgentAccess", "SSHVault"]),
         .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHRuntime", "SSHVault"]),
     ]

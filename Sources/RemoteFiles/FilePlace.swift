@@ -67,6 +67,23 @@ public protocol FilePlace: Sendable {
     func setOwner(_ path: String, owner: UInt32, group: UInt32) async throws
     func reader(_ path: String) async throws -> any FileReader
     func writer(_ path: String, _ start: FileStart) async throws -> any FileWriter
+    /// Everything below a folder at once, where that is quicker than one folder after the other. `nil` where it isn't.
+    func tree(_ folder: String) async throws -> FileListing?
+    /// Deletes a folder with everything in it at once. `false` where that isn't possible.
+    func deleteTree(_ folder: String) async throws -> Bool
+}
+
+extension FilePlace {
+    public func tree(_ folder: String) async throws -> FileListing? { nil }
+    public func deleteTree(_ folder: String) async throws -> Bool { false }
+}
+
+public struct FileListing: Sendable {
+    /// By their path below the folder, such as `css/main.css`.
+    public var entries: [String: FileEntry] = [:]
+    /// What can't be copied, with the reason.
+    public var skipped: [(path: String, reason: String)] = []
+    public init() {}
 }
 
 public enum FileStart: Sendable {

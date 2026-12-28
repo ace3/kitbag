@@ -14,12 +14,26 @@ public enum CommandError: Error, Equatable {
 public enum CommandRunner {
     /// `keepsOutput: false` throws the program's output away unread, for programs that may print secrets.
     /// `input` reaches the program through a pipe, never through a file. `environment` adds to the app's own.
-    public static func run(_ path: String, _ arguments: [String], timeout: Duration = .seconds(10), keepsOutput: Bool = true, input: Data? = nil, environment: [String: String] = [:]) async throws -> CommandResult {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try runBlocking(path, arguments, timeout, keepsOutput, input, environment) })
+    public static func run(_ path: String, _ arguments: [String], timeout: Duration = .seconds(10), keepsOutput: Bool = true, input: Data? = nil, environment: [String: String] = [:], stopsWhenCanceled: Bool = false) async throws -> CommandResult {
+        let stopper = Stopper()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                // A thread of its own, because it waits for the whole run and the shared ones are few.
+                Thread.detachNewThread {
+                    continuation.resume(with: Result { try runBlocking(path, arguments, timeout, keepsOutput, input, environment, stopper) })
+                }
             }
-        }
+        } onCancel: { if stopsWhenCanceled { stopper.stop() } }
+    }
+
+    /// Ends a program that nobody waits for any more.
+    private final class Stopper: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+        private var isStopped = false
+        func started(_ process: Process) { lock.withLock { self.process = process; if isStopped { process.terminate() } } }
+        func ended() { lock.withLock { process = nil } }
+        func stop() { lock.withLock { isStopped = true; process?.terminate() } }
     }
 
     private final class Box: @unchecked Sendable {
@@ -31,7 +45,7 @@ public enum CommandRunner {
         }
     }
 
-    private static func runBlocking(_ path: String, _ arguments: [String], _ timeout: Duration, _ keepsOutput: Bool, _ input: Data?, _ environment: [String: String]) throws -> CommandResult {
+    private static func runBlocking(_ path: String, _ arguments: [String], _ timeout: Duration, _ keepsOutput: Bool, _ input: Data?, _ environment: [String: String], _ stopper: Stopper) throws -> CommandResult {
         let process = Process(), output = Pipe(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -43,6 +57,8 @@ public enum CommandRunner {
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
         try process.run()
+        stopper.started(process)
+        defer { stopper.ended() }
         if let input, let handle = stdin?.fileHandleForWriting {
             // A program that stops early must not take the app down with a broken pipe.
             _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)

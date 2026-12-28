@@ -28,8 +28,15 @@ public actor TreeCopy {
         for folder in new.folders where there.contains(FilePath.parent(folder)) {
             if try await places.target.entry(folder, follow: true) != nil { there.insert(folder) }
         }
-        let found = try await Self.each(new.files.filter { there.contains(FilePath.parent($0.to)) }, atOnce: 16) { file in
-            try await places.target.entry(file.to, follow: false) == nil ? nil : file.to
+        var found: [String] = []
+        for (folder, files) in Dictionary(grouping: new.files.filter({ there.contains(FilePath.parent($0.to)) }), by: { FilePath.parent($0.to) }) {
+            if files.count > 4, !(places.target is LocalPlace) {
+                // One list instead of many questions.
+                let names = Set(try await places.target.list(folder).map(\.name))
+                found += files.map(\.to).filter { names.contains(FilePath.name($0)) }
+            } else {
+                found += try await Self.each(files, atOnce: 16) { file in try await places.target.entry(file.to, follow: false) == nil ? nil : file.to }
+            }
         }
         (plan, existing, problems) = (new, Set(found), new.skipped)
         progress.start(size: new.size, files: new.files.count)

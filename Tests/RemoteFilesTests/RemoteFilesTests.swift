@@ -27,12 +27,12 @@ private let program = "/usr/libexec/sftp-server"
 private func server(_ command: String? = nil) async throws -> SFTPPlace { try await .connect("server", command.map { ["/bin/sh", "-c", $0] } ?? [program]) }
 /// Passes on this many bytes and then ends, like a connection that breaks.
 private func cut(_ bytes: Int) -> String { "/usr/bin/perl -e '$n=\(bytes); while ($n > 0 && ($r = sysread(STDIN, $b, 65536))) { syswrite(STDOUT, $b); $n -= $r }'" }
-private func random(_ count: Int) -> Data {
+func random(_ count: Int) -> Data {
     var data = Data(count: count)
     data.withUnsafeMutableBytes { arc4random_buf($0.baseAddress!, count) }
     return data
 }
-private final class Steps: @unchecked Sendable {
+final class Steps: @unchecked Sendable {
     private let lock = NSLock()
     private var values: [UInt64] = []
     func add(_ value: UInt64) { lock.withLock { values.append(value) } }

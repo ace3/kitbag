@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Fills in a snippet, then copies it or gives it to a connection.
 struct SendSheet: View {
-    enum Target: Hashable { case session(UUID), host(String) }
+    enum Target: Hashable { case session(UUID), mac, host(String) }
 
     let model: AppModel
     let sending: SnippetsModel.Sending
@@ -16,6 +16,7 @@ struct SendSheet: View {
 
     var body: some View {
         let fillIns = FillIn.all(in: sending.code), code = FillIn.fill(sending.code, with: values(fillIns)), text = TerminalInput.visible(code)
+        let empty = fillIns.filter { (typed[$0.name] ?? preset($0)).isEmpty }.map(\.name)
         let sessions = model.terminals.sessions.filter { $0.phase == .running }, hosts = model.fileHosts
         VStack(alignment: .leading, spacing: 16) {
             Text(sending.title).font(.title3.weight(.semibold)).lineLimit(1)
@@ -27,6 +28,7 @@ struct SendSheet: View {
                         Picker("Send to", selection: $target) {
                             Text("Nowhere yet").tag(Target?.none)
                             if !sessions.isEmpty { Section("Open connections") { ForEach(sessions) { Text(name(of: $0, in: sessions)).tag(Target?.some(.session($0.id))) } } }
+                            Text("This Mac, in a new tab").tag(Target?.some(.mac))
                             if !hosts.isEmpty { Section("Connect first") { ForEach(hosts, id: \.self) { Text($0).tag(Target?.some(.host($0))) } } }
                         }
                         .labelsHidden()
@@ -52,10 +54,13 @@ struct SendSheet: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Toggle("Press Return after it, which runs it", isOn: $runs)
+                if !empty.isEmpty {
+                    Text("Nothing is filled in for \(empty.joined(separator: ", ")).\(runs ? " Fill it in to run this." : "")").font(.caption).foregroundStyle(runs ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
                 if text.contains("\n"), session?.screen.waitsWithPastes == false {
                     Label("This connection doesn’t hold back pasted lines: all but the last run as soon as they are sent.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                } else if case .host = target {
-                    Text("The connection opens first. Send it from there once the server is ready.").font(.caption).foregroundStyle(.secondary)
+                } else if session == nil, target != nil {
+                    Text("The tab opens first. Send it from there once you see the prompt.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             HStack {
@@ -66,7 +71,7 @@ struct SendSheet: View {
                     NSPasteboard.general.setString(code, forType: .string)
                     dismiss()
                 }
-                Button("Send") { send(code) }.keyboardShortcut(.defaultAction).disabled(target == nil || text.isEmpty)
+                Button("Send") { send(code) }.keyboardShortcut(.defaultAction).disabled(target == nil || text.isEmpty || (runs && !empty.isEmpty))
             }
         }
         .padding(20)
@@ -94,8 +99,9 @@ struct SendSheet: View {
         let alias: String? = switch target {
         case .session: session?.alias
         case .host(let alias): alias
-        case nil: nil
+        case .mac, nil: nil
         }
+        if target == .mac || session?.isLocal == true { return ["host": "localhost", "user": NSUserName(), "port": "22"][fillIn.name] ?? "" }
         guard let host = alias.flatMap(model.host(named:)) else { return "" }
         return switch fillIn.name {
         case "host": host.address
@@ -116,6 +122,7 @@ struct SendSheet: View {
             model.page = .terminal
             session.screen.focus()
         case .host(let alias): model.openTerminal(alias, waiting: .init(title: sending.title, code: code, runs: runs))
+        case .mac: model.openLocalTerminal(waiting: .init(title: sending.title, code: code, runs: runs))
         case nil: break
         }
     }

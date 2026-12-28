@@ -140,10 +140,10 @@ final class SnippetsModel {
             keep(open.snippet, insteadOf: open.snippet.path)
         } catch let error as SnippetError where error == .changed || error == .gone {
             do {
-                let old = open.snippet, new = try store.add(old, in: old.folder)
+                let old = open.snippet, new = try store.add(old, in: old.folder, numbersTitle: true)
                 open.saved(new)
                 snippets.append(new)
-                show(Notice(title: "“\(old.title)” Was Changed by Another App", message: error == .gone ? "It was moved or deleted while you were editing it. Your version was saved again." : "Its version was kept. Yours was saved next to it as “\(Snippet.title(of: new.path))”."))
+                show(Notice(title: "“\(old.title)” Was Changed by Another App", message: error == .gone ? "It was moved or deleted while you were editing it. Your version was saved again." : "Its version was kept. Yours was saved next to it as “\(new.title)”."))
                 Task { await reload() }
             } catch { return fail(open, error) }
         } catch { return fail(open, error) }
@@ -174,7 +174,7 @@ final class SnippetsModel {
         guard flush(), let store else { return }
         changeNumber += 1
         do {
-            let new = try store.add(snippet, in: folder)
+            let new = try store.add(snippet, in: folder, numbersTitle: true)
             snippets.append(new)
             select(new)
             Task { await reload() }

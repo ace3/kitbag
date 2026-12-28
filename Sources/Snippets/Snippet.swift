@@ -188,6 +188,22 @@ public struct Snippet: Sendable, Hashable, Identifiable {
 
     // MARK: Finding
 
+    /// Those that match, pinned ones first if asked, then those with the words in their title, then by title.
+    public static func matching(_ query: String, in snippets: [Snippet], pinnedFirst: Bool = false) -> [Snippet] {
+        let words = query.split(separator: " ")
+        var found: [(rank: Int, snippet: Snippet)] = []
+        for snippet in snippets where snippet.matches(query) {
+            var rank = words.allSatisfy { snippet.title.localizedCaseInsensitiveContains($0) } ? 0 : 1
+            if pinnedFirst, !snippet.isPinned { rank += 2 }
+            found.append((rank, snippet))
+        }
+        found.sort { a, b in
+            if a.rank != b.rank { return a.rank < b.rank }
+            return a.snippet.title.localizedStandardCompare(b.snippet.title) == .orderedAscending
+        }
+        return found.map(\.snippet)
+    }
+
     /// Words match anywhere. A word that starts with `#` has to be a whole tag.
     public func matches(_ query: String) -> Bool {
         query.lowercased().split(separator: " ").allSatisfy { word in

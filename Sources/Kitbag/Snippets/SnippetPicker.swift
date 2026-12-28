@@ -28,8 +28,7 @@ private struct SnippetPicker: View {
     }
 
     private var choices: [Choice] {
-        model.snippets.snippets.filter { $0.matches(query) }
-            .sorted { $0.isPinned != $1.isPinned ? $0.isPinned : $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        Snippet.matching(query, in: model.snippets.snippets, pinnedFirst: query.isEmpty)
             .flatMap { snippet in
                 snippet.parts.enumerated().filter { !TerminalInput.visible($1.code).isEmpty }.map { index, part in
                     Choice(id: "\(snippet.path)#\(index)", title: part.title.isEmpty ? snippet.title : "\(snippet.title): \(part.title)", code: part.code)

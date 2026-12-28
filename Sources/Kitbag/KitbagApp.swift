@@ -112,10 +112,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Quit").hasDestructiveAction = true
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
-        if model.terminals.runningCount > 0 {
-            let count = model.terminals.runningCount, alert = NSAlert()
-            alert.messageText = count == 1 ? "A connection is still open" : "\(count) connections are still open"
-            alert.informativeText = "Quitting closes them. Programs you started there may stop, unless tmux or screen keeps them."
+        let busy = model.terminals.busySessions
+        if !busy.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = busy.count == 1 ? "A terminal is still in use" : "\(busy.count) terminals are still in use"
+            alert.informativeText = "Quitting closes \(Set(busy.map { $0.isLocal ? $0.screen.runningProgram ?? $0.alias : $0.alias }).sorted().prefix(5).joined(separator: ", ")). Programs you started there may stop, unless tmux or screen keeps them."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit").hasDestructiveAction = true
             guard alert.runModal() == .alertSecondButtonReturn else {
@@ -275,6 +276,9 @@ private struct TerminalMenu: View {
 
     var body: some View {
         let terminals = model.terminals
+        Button(hasSession ? "New Tab Like This One" : "New Tab") { model.openSameTerminal() }.keyboardShortcut("t", modifiers: .command)
+        Button("New Tab on This Mac") { model.openLocalTerminal() }.keyboardShortcut("t", modifiers: [.command, .option])
+        Divider()
         Group {
             Button("Find…") { terminals.selected?.screen.find(.showFindInterface) }.keyboardShortcut("f", modifiers: .command)
             Button("Find Next") { terminals.selected?.screen.find(.nextMatch) }.keyboardShortcut("g", modifiers: .command)
@@ -285,7 +289,6 @@ private struct TerminalMenu: View {
             Button("Bigger Text") { terminals.changeSize(by: 1) }.keyboardShortcut("+", modifiers: .command)
             Button("Smaller Text") { terminals.changeSize(by: -1) }.keyboardShortcut("-", modifiers: .command)
             Divider()
-            Button("New Tab With the Same Host") { terminals.selected.map { model.openTerminal($0.alias) } }.keyboardShortcut("t", modifiers: .command)
             Button("Next Tab") { terminals.selectAdjacent(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
             Button("Previous Tab") { terminals.selectAdjacent(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
         }

@@ -799,6 +799,21 @@ final class AppModel {
         }
     }
 
+    /// In the folder of the open tab, if that is one of this Mac too.
+    func openLocalTerminal(in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
+        finishEditing()
+        let current = old ?? terminals.selected
+        terminals.openLocal(folder: current.flatMap { $0.isLocal ? $0.screen.folder : nil } ?? home, home: home, in: old, waiting: waiting)
+        page = .terminal
+    }
+
+    func openAgain(_ session: TerminalSession) { session.isLocal ? openLocalTerminal(in: session) : openTerminal(session.alias, in: session) }
+
+    /// Another tab for what the open one shows, or for this Mac.
+    func openSameTerminal() {
+        if page == .terminal, let session = terminals.selected, !session.isLocal { openTerminal(session.alias) } else { openLocalTerminal() }
+    }
+
     func keeper(of alias: String) -> SessionKeeper? {
         access(keyPath: \.keepers)
         return keepers[alias].flatMap { SessionKeeper($0) }

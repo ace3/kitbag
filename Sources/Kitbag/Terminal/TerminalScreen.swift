@@ -34,11 +34,28 @@ final class TerminalScreen {
         terminal.optionAsMetaKey = UserDefaults.standard.bool(forKey: SettingKey.terminalOptionIsMeta)
     }
 
-    func start(_ arguments: [String], environment: [String: String], folder: String) {
-        terminal.startProcess(executable: arguments[0], args: Array(arguments.dropFirst()), environment: environment.map { "\($0.key)=\($0.value)" }, currentDirectory: folder)
+    /// `name` is what the program sees as its own.
+    func start(_ arguments: [String], name: String? = nil, environment: [String: String], folder: String) {
+        terminal.startProcess(executable: arguments[0], args: Array(arguments.dropFirst()), environment: environment.map { "\($0.key)=\($0.value)" }, execName: name, currentDirectory: folder)
+    }
+
+    /// The folder its program is in.
+    var folder: String? { ProcessFacts.folder(of: terminal.process.shellPid) }
+
+    /// The program that a shell runs right now. `nil` while it waits at its prompt.
+    var runningProgram: String? {
+        let shell = terminal.process.shellPid, front = tcgetpgrp(terminal.process.childfd)
+        guard shell > 0, front > 0, front != shell else { return nil }
+        return ProcessFacts.name(of: front) ?? "A program"
     }
 
     func stop() {
+        // What closing a terminal means to programs. A shell at its prompt ignores being asked to terminate.
+        let shell = terminal.process.shellPid, front = tcgetpgrp(terminal.process.childfd)
+        if shell > 0 {
+            if front > 0, front != shell { kill(-front, SIGHUP) }
+            kill(shell, SIGHUP)
+        }
         terminal.terminate()
         _ = terminal.updateUiClosed()
     }

@@ -80,11 +80,12 @@ public struct SnippetFolder: Sendable {
         return path
     }
 
-    /// As a new file.
-    public func add(_ snippet: Snippet, in folder: String) throws -> Snippet {
+    /// As a new file. Where the name is taken it gets a number, and with `numbersTitle` so does the title.
+    public func add(_ snippet: Snippet, in folder: String, numbersTitle: Bool = false) throws -> Snippet {
         guard Self.isValidFolder(folder) else { throw SnippetError.badName(folder) }
         var new = snippet
         new.path = freePath(snippet.title, in: folder)
+        if numbersTitle { new.title += Snippet.title(of: new.path).dropFirst(Self.fileName(snippet.title).count) }
         try FileManager.default.createDirectory(atPath: full(folder), withIntermediateDirectories: true)
         // Fails if the file appeared in this moment.
         try Data(new.text.utf8).write(to: URL(fileURLWithPath: full(new.path)), options: .withoutOverwriting)

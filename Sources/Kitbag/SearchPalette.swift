@@ -132,6 +132,7 @@ struct PaletteCommand {
     static func available(in model: AppModel) -> [PaletteCommand] {
         SidebarPage.allCases.dropFirst().map { page in PaletteCommand(title: "Open \(page.title)", symbol: page.symbol) { $0.page = page } } + [
             PaletteCommand(title: model.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar", symbol: "sidebar.left") { $0.toggleSidebar() },
+            PaletteCommand(title: "New Terminal on This Mac", symbol: "plus.rectangle") { $0.openLocalTerminal() },
         ]
     }
 }
@@ -180,7 +181,7 @@ enum SearchItem: Identifiable {
         return (model.inventory?.search(query) ?? []).map(SearchItem.host)
             + model.spaces.filter { matches($0.name) }.map(SearchItem.group)
             // A handful: the page itself has them all.
-            + (words.isEmpty ? [] : model.snippets.snippets.filter { $0.matches(query) }.prefix(12).map(SearchItem.snippet))
+            + (words.isEmpty ? [] : Snippet.matching(query, in: model.snippets.snippets).prefix(12).map(SearchItem.snippet))
             + PaletteCommand.available(in: model).filter { matches($0.title) }.map(SearchItem.command)
     }
 }

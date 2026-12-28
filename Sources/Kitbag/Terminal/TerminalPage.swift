@@ -18,6 +18,7 @@ struct TerminalPage: View {
                         .padding(.vertical, 6)
                     }
                     .scrollIndicators(.never)
+                    NewLocalTabButton(model: model).padding(.trailing, 8)
                     SnippetPickerButton(model: model, session: session).controlSize(.small).padding(.trailing, 12)
                 }
                 Divider()
@@ -28,18 +29,37 @@ struct TerminalPage: View {
                 if session.phase == .running, let waiting = session.waiting { WaitingBar(session: session, waiting: waiting) }
                 if case .ended(let code) = session.phase { EndedBar(model: model, session: session, code: code) }
             }
+            .task {
+                while !Task.isCancelled {
+                    terminals.updatePlaces()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
         } else {
             ContentUnavailableView {
-                Label("No Open Connections", systemImage: "apple.terminal")
+                Label("No Open Terminals", systemImage: "apple.terminal")
             } description: {
-                Text("Choose “Open in Kitbag” in a host’s menu, or press ⇧⌘O.")
+                Text("Open one on this Mac, or choose “Open in Kitbag” in a host’s menu.")
             } actions: {
+                Button("New Tab on This Mac") { model.openLocalTerminal() }.glassButton(prominent: true)
                 if model.terminalApp != .builtIn {
                     Button("Always Connect Here") { model.terminalApp = .builtIn }.glassButton()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+private struct NewLocalTabButton: View {
+    let model: AppModel
+
+    var body: some View {
+        Button("New Tab on This Mac", systemImage: "plus") { model.openLocalTerminal() }
+            .labelStyle(.iconOnly)
+            .glassButton(circle: true)
+            .controlSize(.small)
+            .help("New tab on this Mac (⌥⌘T)")
     }
 }
 
@@ -54,7 +74,8 @@ private struct TerminalTab: View {
                 HStack(spacing: 6) {
                     Circle().fill(session.phase == .running ? Color.green : Color.secondary).frame(width: 7, height: 7)
                     Text(session.alias).fontWeight(.medium)
-                    if !session.title.isEmpty { Text(session.title).foregroundStyle(.secondary).truncationMode(.middle).frame(maxWidth: 160) }
+                    let detail = session.title.isEmpty ? session.place : session.title
+                    if !detail.isEmpty { Text(detail).foregroundStyle(.secondary).truncationMode(.middle).frame(maxWidth: 160) }
                 }
                 .contentShape(Rectangle())
             }
@@ -114,10 +135,10 @@ private struct EndedBar: View {
             HStack(spacing: 10) {
                 Image(systemName: "bolt.horizontal.circle").foregroundStyle(.secondary)
                 // ssh itself ends with 255, everything else is from the server.
-                Text(code == nil || code == 255 ? "The connection ended." : "The session ended with exit code \(code!).")
+                Text(session.isLocal ? "The shell ended." : code == nil || code == 255 ? "The connection ended." : "The session ended with exit code \(code!).")
                 Spacer()
                 Button("Close") { model.terminals.close(session) }.glassButton()
-                Button("Reconnect") { model.openTerminal(session.alias, in: session) }.glassButton(prominent: true)
+                Button(session.isLocal ? "Open Again" : "Reconnect") { model.openAgain(session) }.glassButton(prominent: true)
             }
             .font(.callout)
             .padding(.horizontal, 16)

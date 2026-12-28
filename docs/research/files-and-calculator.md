@@ -197,6 +197,8 @@ All of these need no key and returned an IDR rate when checked.
 - `ssh -s host sftp` works on real servers, through `cloudflared`, a jump host and Google's IAP tunnel (tested for 1.8).
 - S3 goes through `aws s3api`, one short command for each request. An upload in parts goes on after a break, because the app remembers its ID (built for 1.9, tested against a local stand-in for S3).
 - Folder sync goes one way, compares size and time, and always shows a preview.
+- Snippets are Markdown files in a folder the user picks, one for each snippet (built for 1.10). The import follows [SnippetsLab's documented JSON](https://www.renfei.org/snippets-lab/manual/mac/tips-and-tricks/json-import.html).
+- The terminal also runs the user's own shell on the Mac (built for 1.10). Split panes and a window on a global shortcut are not decided.
 - A disk usage view comes in a later release.
 
 ## Not verified

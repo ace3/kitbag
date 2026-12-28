@@ -86,6 +86,9 @@ private final class Folder {
     @Test func search() {
         let snippet = Snippet(text: Self.full, path: "Servers/Reload nginx.md")
         for query in ["", "reload", "SYSTEMCTL nginx", "#nginx", "servers", "wiki last", "bash"].filter({ $0 != "wiki last" }) { #expect(snippet.matches(query), "\(query)") }
+        let others = [Snippet(title: "a", parts: [.init(code: "nginx")]), Snippet(title: "Stop nginx"), snippet, Snippet(title: "b")]
+        #expect(Snippet.matching("nginx", in: others).map(\.title) == ["Reload nginx", "Stop nginx", "a"])
+        #expect(Snippet.matching("", in: others, pinnedFirst: true).map(\.title) == ["Reload nginx", "a", "b", "Stop nginx"])
         for query in ["#ngin", "apache", "reload apache"] { #expect(!snippet.matches(query), "\(query)") }
     }
 }
@@ -106,6 +109,9 @@ private final class Folder {
         let one = try snippets.add(Snippet(title: "Restart: a/b"), in: "Servers/Web"), two = try snippets.add(Snippet(title: "restart: a/b"), in: "Servers/Web")
         #expect(one.path == "Servers/Web/Restart- a-b.md" && two.path == "Servers/Web/restart- a-b 2.md")
         #expect(try snippets.read().snippets.map(\.title).sorted() == ["Restart: a/b", "restart: a/b"])
+        let three = try snippets.add(Snippet(title: "Restart: a/b"), in: "Servers/Web", numbersTitle: true)
+        #expect(three.path == "Servers/Web/Restart- a-b 3.md" && three.title == "Restart: a/b 3")
+        #expect(try snippets.add(Snippet(title: "New"), in: "", numbersTitle: true).title == "New")
         let old = one.text
         var changed = one
         changed.parts[0].code = "mine"

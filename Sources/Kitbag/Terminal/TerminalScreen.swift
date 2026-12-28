@@ -1,4 +1,5 @@
 import AppKit
+import Snippets
 import SwiftTerm
 
 /// A terminal running one program. The only file that knows SwiftTerm, so another terminal could take its place.
@@ -52,6 +53,11 @@ final class TerminalScreen {
             terminal.selectedTextBackgroundColor = fixed(.selectedTextBackgroundColor)
         }
     }
+
+    /// Whether the program in it takes a paste as one piece. A shell without that runs each line as it arrives.
+    var waitsWithPastes: Bool { terminal.terminalStateSnapshot().bracketedPasteMode }
+
+    func insert(_ code: String, runs: Bool) { terminal.send(TerminalInput.bytes(code, isBracketed: waitsWithPastes, runs: runs)) }
 
     func focus() { terminal.window?.makeFirstResponder(terminal) }
 

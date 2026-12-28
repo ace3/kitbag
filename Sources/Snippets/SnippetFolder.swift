@@ -6,6 +6,8 @@ public enum SnippetError: Error, Equatable {
     /// Another app changed the file since it was read.
     case changed
     case gone
+    /// A folder that holds far more than snippets, such as the home folder.
+    case tooMany
 }
 
 /// The folder with all snippets. Everything in it belongs to the user, so nothing is ever overwritten that this
@@ -14,8 +16,10 @@ public struct SnippetFolder: Sendable {
     public let root: String
     /// Larger ones are no snippets.
     static let maximumSize = 2_000_000
+    let maximumCount: Int
 
-    public init(_ root: String) { self.root = root }
+    public init(_ root: String) { self.init(root, maximumCount: 50_000) }
+    init(_ root: String, maximumCount: Int) { (self.root, self.maximumCount) = (root, maximumCount) }
 
     public struct Contents: Sendable {
         public var snippets: [Snippet] = []
@@ -29,17 +33,19 @@ public struct SnippetFolder: Sendable {
     }
 
     public func read() throws -> Contents {
-        var result = Contents()
+        var result = Contents(), count = 0
         func look(_ folder: String, _ depth: Int) throws {
             for name in try FileManager.default.contentsOfDirectory(atPath: full(folder)).sorted() where !name.hasPrefix(".") {
                 let path = folder.isEmpty ? name : "\(folder)/\(name)"
                 var info = stat()
+                count += 1
+                guard count <= maximumCount else { throw SnippetError.tooMany }
                 // A link could lead out of the folder, or around in a circle.
                 guard lstat(full(path), &info) == 0 else { continue }
                 if info.st_mode & S_IFMT == S_IFDIR {
                     guard depth < 12, !["node_modules"].contains(name) else { continue }
                     result.folders.append(path)
-                    do { try look(path, depth + 1) } catch { result.unreadable.append(path) }
+                    do { try look(path, depth + 1) } catch SnippetError.tooMany { throw SnippetError.tooMany } catch { result.unreadable.append(path) }
                 } else if info.st_mode & S_IFMT == S_IFREG, name.lowercased().hasSuffix(".md") {
                     guard info.st_size <= Self.maximumSize, let text = try? String(contentsOfFile: full(path), encoding: .utf8) else { result.unreadable.append(path); continue }
                     result.texts[path] = text

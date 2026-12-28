@@ -98,6 +98,7 @@ private final class Folder {
         try FileManager.default.createSymbolicLink(atPath: "\(folder.path)/loop", withDestinationPath: ".")
         let contents = try folder.snippets.read()
         #expect(contents.snippets.map(\.path) == ["Sub/two.MD", "one.md"] && contents.folders == ["Sub"] && contents.unreadable == ["bad.md"])
+        #expect(throws: SnippetError.tooMany) { try SnippetFolder(folder.path, maximumCount: 3).read() }
     }
 
     @Test func neverOverwrites() throws {
@@ -209,5 +210,16 @@ private final class Folder {
 
     @Test func otherFilesAreRefused() {
         for text in ["", "{}", "[]", "{\"contents\": {}}", "{\"contents\": 1}"] { #expect(throws: SnippetsLabFile.Problem.self) { try SnippetsLabFile(Data(text.utf8)) } }
+    }
+}
+
+@Suite struct Sending {
+    @Test func looksPasted() {
+        func text(_ code: String, _ isBracketed: Bool, _ runs: Bool) -> String { String(decoding: TerminalInput.bytes(code, isBracketed: isBracketed, runs: runs), as: UTF8.self) }
+        #expect(text("ls\n\n", false, false) == "ls" && text("ls\n", false, true) == "ls\r")
+        #expect(text("a\r\n\tb é\n", false, false) == "a\r\tb é")
+        #expect(text("a\nb", true, true) == "\u{1B}[200~a\nb\u{1B}[201~\r")
+        // A snippet can't leave the paste, or press Return or Control-C on its own.
+        #expect(text("a\u{1B}[201~\rrm\u{3}\u{9B}", true, false) == "\u{1B}[200~a[201~rm\u{1B}[201~")
     }
 }

@@ -9,19 +9,23 @@ struct TerminalPage: View {
         let terminals = model.terminals
         if let session = terminals.selected {
             VStack(spacing: 0) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 4) {
-                        ForEach(terminals.sessions) { TerminalTab(session: $0, isSelected: $0.id == session.id, terminals: terminals) }
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 4) {
+                            ForEach(terminals.sessions) { TerminalTab(session: $0, isSelected: $0.id == session.id, terminals: terminals) }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .scrollIndicators(.never)
+                    SnippetPickerButton(model: model, session: session).controlSize(.small).padding(.trailing, 12)
                 }
-                .scrollIndicators(.never)
                 Divider()
                 TerminalArea(screen: session.screen)
                     .id(session.screenID)
                     .padding(8)
                     .background(Color(nsColor: .textBackgroundColor))
+                if session.phase == .running, let waiting = session.waiting { WaitingBar(session: session, waiting: waiting) }
                 if case .ended(let code) = session.phase { EndedBar(model: model, session: session, code: code) }
             }
         } else {
@@ -69,6 +73,33 @@ private struct TerminalTab: View {
         .padding(.horizontal, 10)
         .frame(height: 26)
         .background(isSelected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+/// The app can't tell a prompt from a question for a password, so the user says when.
+private struct WaitingBar: View {
+    let session: TerminalSession
+    let waiting: TerminalSession.Waiting
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                Image(systemName: SidebarPage.snippets.symbol).foregroundStyle(.secondary)
+                Text("“\(waiting.title)” goes in when you see the prompt.").lineLimit(1)
+                Spacer()
+                Button("Don’t Send") { session.waiting = nil }.glassButton()
+                Button(waiting.runs ? "Send and Run" : "Send") {
+                    session.waiting = nil
+                    session.screen.insert(waiting.code, runs: waiting.runs)
+                    session.screen.focus()
+                }
+                .glassButton(prominent: true)
+            }
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
     }
 }
 

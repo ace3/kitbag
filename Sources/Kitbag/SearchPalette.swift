@@ -1,5 +1,6 @@
 // Adapted from OpenBoard (MIT License), commit bd2587e. See THIRD_PARTY_NOTICES.md.
 
+import Snippets
 import SSHConfigKit
 import SwiftUI
 
@@ -20,7 +21,7 @@ struct SearchPalette: View {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
                     PlainTextField(
-                        placeholder: "Search hosts and commands", text: $model.searchQuery,
+                        placeholder: "Search hosts, snippets and commands", text: $model.searchQuery,
                         font: .preferredFont(forTextStyle: .title3), focusesOnAppear: true,
                         onSubmit: { open(current(results)) }, onMove: { move(by: $0, in: results) }, onCancel: close
                     )
@@ -64,6 +65,7 @@ struct SearchPalette: View {
         }
         .onChange(of: model.searchQuery) { highlighted = nil }
         .onExitCommand(perform: close)
+        .onAppear { model.snippets.loadIfNeeded() }
     }
 
     private func list(_ results: [SearchItem]) -> some View {
@@ -112,6 +114,9 @@ struct SearchPalette: View {
         case .group(let space):
             model.page = .hosts
             model.pager.show(space.id, model: model)
+        case .snippet(let snippet):
+            model.page = .snippets
+            model.snippets.select(snippet)
         case .command(let command): command.run(model)
         }
     }
@@ -134,15 +139,17 @@ struct PaletteCommand {
 enum SearchItem: Identifiable {
     case host(HostEntry)
     case group(HostSpace)
+    case snippet(Snippet)
     case command(PaletteCommand)
 
     enum Section: CaseIterable {
-        case hosts, groups, commands
+        case hosts, groups, snippets, commands
 
         var title: String {
             switch self {
             case .hosts: "Hosts"
             case .groups: "Groups"
+            case .snippets: "Snippets"
             case .commands: "Commands"
             }
         }
@@ -152,6 +159,7 @@ enum SearchItem: Identifiable {
         switch self {
         case .host(let host): "h-\(host.id)"
         case .group(let space): "g-\(space.id)"
+        case .snippet(let snippet): "s-\(snippet.id)"
         case .command(let command): "c-\(command.symbol)"
         }
     }
@@ -160,6 +168,7 @@ enum SearchItem: Identifiable {
         switch self {
         case .host: .hosts
         case .group: .groups
+        case .snippet: .snippets
         case .command: .commands
         }
     }
@@ -170,6 +179,8 @@ enum SearchItem: Identifiable {
         func matches(_ title: String) -> Bool { words.allSatisfy { title.lowercased().contains($0) } }
         return (model.inventory?.search(query) ?? []).map(SearchItem.host)
             + model.spaces.filter { matches($0.name) }.map(SearchItem.group)
+            // A handful: the page itself has them all.
+            + (words.isEmpty ? [] : model.snippets.snippets.filter { $0.matches(query) }.prefix(12).map(SearchItem.snippet))
             + PaletteCommand.available(in: model).filter { matches($0.title) }.map(SearchItem.command)
     }
 }
@@ -196,6 +207,11 @@ private struct SearchRow: View {
                 ProjectTile(icon: space.icon, size: 18)
                 Text(space.name)
                 Spacer()
+            case .snippet(let snippet):
+                Image(systemName: SidebarPage.snippets.symbol).foregroundStyle(.secondary).frame(width: 18)
+                Text(snippet.title)
+                Spacer(minLength: 8)
+                Text(snippet.folder.replacing("/", with: " › ")).font(.caption).foregroundStyle(.secondary)
             case .command(let command):
                 Image(systemName: command.symbol).foregroundStyle(.secondary).frame(width: 18)
                 Text(command.title)

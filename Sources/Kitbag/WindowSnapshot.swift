@@ -3,7 +3,7 @@ import AppKit
 
 /// Debug builds only: `KITBAG_SNAPSHOT=/path/to.png` writes the window to an image and quits.
 /// `KITBAG_SHOW` sets it up first, such as `host=web1,tab=file`, `group=work`, `page=doctor` or
-/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
+/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `snippets=/folder` uses a folder of snippets, `snippet=a.md` opens one, `code=text` changes its code and `bring=/file.json` imports. `connect=web1` opens a terminal. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
 /// like the mouse and keyboard, `press=Name` and `field=Name` use the control VoiceOver calls that, `menu=Edit>Redo` picks a menu item, `choose=Off` one of a menu opened by `press`, `wait=1` waits, and the state after each is printed. Add `-appearance light` or `-appearance dark` to choose the look.
 enum WindowSnapshot {
     static func runIfAsked(_ model: AppModel) {
@@ -32,12 +32,12 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double="].contains(where: part.hasPrefix) {
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "bring=", "code=", "connect="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
                 try? await Task.sleep(for: .milliseconds(220))
-                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/files:\(model.files.summary)/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
+                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/files:\(model.files.summary)/snippets:\(model.snippets.phase) \(model.snippets.snippets.map(\.path)) open:\(model.snippets.open?.snippet.path ?? "-")/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
             }
             try? await Task.sleep(for: .seconds(1.2))
             while model.isCheckingCloudflare { try? await Task.sleep(for: .milliseconds(50)) }
@@ -134,6 +134,12 @@ enum WindowSnapshot {
             if step.hasPrefix("go=") { files.go(to: parts[1], in: pane) } else { pane.selection = Set(parts[1].split(separator: "+").map(String.init)) }
             return
         }
+        let snippets = KitbagApp.model.snippets
+        if step.hasPrefix("connect=") { return KitbagApp.model.openTerminal(String(value)) }
+        if step.hasPrefix("snippets=") { return snippets.use(String(value)) }
+        if step.hasPrefix("snippet=") { return snippets.select(snippets.snippets.first { $0.path == value }) }
+        if step.hasPrefix("bring=") { return await snippets.importSnippets(URL(fileURLWithPath: String(value))) }
+        if step.hasPrefix("code=") { snippets.open?.snippet.parts[0].code = String(value); return }
         if step.hasPrefix("import=") { return await KitbagApp.model.vault.importLogins(URL(fileURLWithPath: String(step.dropFirst(7)))) }
         if step.hasPrefix("screen=") {
             let text = KitbagApp.model.terminals.selected?.screen.text ?? "none"
@@ -202,7 +208,7 @@ enum WindowSnapshot {
         }
         let named: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
             "down": ("\u{F701}", 125, [.function, .numericPad]), "up": ("\u{F700}", 126, [.function, .numericPad]),
-            "return": ("\r", 36, []), "escape": ("\u{1B}", 53, []), "cmd-k": ("k", 40, .command), "cmd-2": ("2", 19, .command), "group-1": ("1", 18, [.command, .option]), "sidebar": ("s", 1, [.command, .control]),
+            "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "escape": ("\u{1B}", 53, []), "cmd-k": ("k", 40, .command), "cmd-2": ("2", 19, .command), "group-1": ("1", 18, [.command, .option]), "sidebar": ("s", 1, [.command, .control]),
             "cmd-s": ("s", 1, .command), "cmd-n": ("n", 45, .command), "cmd-z": ("z", 6, .command), "cmd-shift-z": ("Z", 6, [.command, .shift]), "cmd-a": ("a", 0, .command),
             "cmd-d": ("d", 2, .command), "cmd-w": ("w", 13, .command), "tab": ("\t", 48, []), "delete": ("\u{7F}", 51, []), "space": (" ", 49, []),
         ]

@@ -54,7 +54,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, snippets
 
     var id: Self { self }
 
@@ -71,6 +71,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .terminal: "Terminal"
         case .logins: "Passwords"
         case .files: "Files"
+        case .snippets: "Snippets"
         }
     }
 
@@ -87,6 +88,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .terminal: "apple.terminal"
         case .logins: "person.badge.key"
         case .files: "folder"
+        case .snippets: "text.page"
         }
     }
 }
@@ -150,6 +152,7 @@ final class AppModel {
     var isSettingUpChrome = false
     let terminals = TerminalsModel()
     let files: FilesModel
+    let snippets: SnippetsModel
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
 
@@ -217,12 +220,14 @@ final class AppModel {
         agents = AgentsModel(vault: vault, home: home, defaults: defaults)
         browser = BrowserModel(vault: vault, home: home, defaults: defaults)
         files = FilesModel(home: home)
+        snippets = SnippetsModel(home: home, defaults: defaults)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
         browser.showVault = { [weak self] in
             self?.openWindow()
             self?.page = .logins
         }
         files.show = { [weak self] in self?.notice = $0 }
+        snippets.show = { [weak self] in self?.notice = $0 }
         files.connect = { [weak self] in
             guard let self else { throw FileError.failed("Kitbag is quitting.") }
             return switch $0 {
@@ -768,7 +773,8 @@ final class AppModel {
     }
 
     /// Connects on the Terminal page, in a new tab or again in that of an ended session.
-    func openTerminal(_ alias: String, in old: TerminalSession? = nil) {
+    /// `waiting` is offered there once the server is ready.
+    func openTerminal(_ alias: String, in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
         finishEditing()
         guard canConnect(to: alias) else { return }
         let configPath = isUserConfig ? nil : configPath, home = home
@@ -788,7 +794,7 @@ final class AppModel {
                 }
             }
             let keeper = keeper(of: alias)
-            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, agent: agent?.socket), keeper: keeper, agent: agent, home: home, in: old)
+            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, agent: agent?.socket), keeper: keeper, agent: agent, home: home, in: old, waiting: waiting)
             page = .terminal
         }
     }

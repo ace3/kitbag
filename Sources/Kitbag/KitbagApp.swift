@@ -135,6 +135,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return .terminateCancel
             }
         }
+        if !model.snippets.flush() {
+            let alert = NSAlert()
+            alert.messageText = "A snippet couldn’t be saved"
+            alert.informativeText = model.snippets.open?.problem ?? ""
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                model.openWindow()
+                model.page = .snippets
+                return .terminateCancel
+            }
+        }
         guard model.hasChanges else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "You have unsaved changes"
@@ -268,6 +280,8 @@ private struct TerminalMenu: View {
             Button("Find Next") { terminals.selected?.screen.find(.nextMatch) }.keyboardShortcut("g", modifiers: .command)
             Button("Find Previous") { terminals.selected?.screen.find(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
             Divider()
+            Button("Insert Snippet…") { if terminals.selected?.phase == .running { terminals.isPickingSnippet = true } }.keyboardShortcut("k", modifiers: [.command, .shift])
+            Divider()
             Button("Bigger Text") { terminals.changeSize(by: 1) }.keyboardShortcut("+", modifiers: .command)
             Button("Smaller Text") { terminals.changeSize(by: -1) }.keyboardShortcut("-", modifiers: .command)
             Divider()
@@ -283,11 +297,19 @@ private struct GoMenu: View {
     let model: AppModel
     let spaces: [HostSpace]
 
+    private static func shortcut(_ page: SidebarPage, _ index: Int) -> KeyboardShortcut {
+        switch page {
+        case .files: KeyboardShortcut("f", modifiers: [.command, .option])
+        case .snippets: KeyboardShortcut("s", modifiers: [.command, .option])
+        default: KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command)
+        }
+    }
+
     var body: some View {
         ForEach(Array(SidebarPage.allCases.enumerated()), id: \.element) { index, page in
             Button(page.title) { model.page = page }
                 // The tenth is ⌘0. There are no digits after that.
-                .keyboardShortcut(page == .files ? KeyboardShortcut("f", modifiers: [.command, .option]) : KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command))
+                .keyboardShortcut(Self.shortcut(page, index))
         }
         Divider()
         ForEach(Array(spaces.prefix(9).enumerated()), id: \.element.id) { index, space in

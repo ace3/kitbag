@@ -11,8 +11,16 @@ final class TerminalSession: Identifiable {
         case ended(Int32?)
     }
 
+    /// A snippet to put in once the server is ready, which only the user can see.
+    struct Waiting {
+        let title: String
+        let code: String
+        let runs: Bool
+    }
+
     let id = UUID()
     let alias: String
+    var waiting: Waiting?
     fileprivate(set) var keeper: SessionKeeper?
     /// What the server calls it. Not to be trusted, so it is only shown next to the host's own name.
     fileprivate(set) var title = ""
@@ -31,12 +39,13 @@ final class TerminalSession: Identifiable {
 final class TerminalsModel {
     private(set) var sessions: [TerminalSession] = []
     var selectedID: UUID?
+    var isPickingSnippet = false
 
     var selected: TerminalSession? { sessions.first { $0.id == selectedID } }
     var runningCount: Int { sessions.count { $0.phase == .running } }
 
     /// In a new tab, or in that of an ended session.
-    func open(_ alias: String, _ arguments: [String], keeper: SessionKeeper?, agent: PrivateAgent?, home: String, in old: TerminalSession? = nil) {
+    func open(_ alias: String, _ arguments: [String], keeper: SessionKeeper?, agent: PrivateAgent?, home: String, in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
         let session: TerminalSession
         if let old, sessions.contains(where: { $0.id == old.id }) {
             session = old
@@ -49,6 +58,7 @@ final class TerminalsModel {
         }
         session.keeper = keeper
         session.agent = agent
+        if let waiting { session.waiting = waiting }
         let screen = session.screen
         screen.onTitle = { [weak session] title in session?.title = String(title.filter { !$0.isNewline }.prefix(60)) }
         screen.onEnd = { [weak self, weak session, weak screen] code in

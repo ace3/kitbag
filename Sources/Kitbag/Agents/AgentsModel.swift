@@ -46,7 +46,7 @@ final class AgentsModel {
         self.home = home
         self.defaults = defaults
         log = AgentLog(file: URL(fileURLWithPath: home).appending(path: "Library/Application Support/Kitbag/Agents/log.jsonl"))
-        vault.onLock = { [weak self] in
+        vault.onLock.append { [weak self] in
             guard let service = self?.service else { return }
             Task { await service.forget() }
         }

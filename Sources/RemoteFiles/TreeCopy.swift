@@ -17,7 +17,18 @@ public actor TreeCopy {
     /// How many files were there already and stay as they are.
     public private(set) var skipped = 0
 
+    /// What a sync deletes once everything is copied.
+    private var removals: [FileSync.Item] = []
+    /// How many were deleted.
+    public private(set) var removed = 0
+
     public init(from: String, to: String) { (self.from, self.to) = (from, to) }
+
+    /// With a plan that the user has agreed to.
+    init(from: String, to: String, plan: FileTree.Plan, replacing: Set<String>, removals: [FileSync.Item]) {
+        (self.from, self.to, self.plan, existing, self.removals) = (from, to, plan, replacing, removals)
+        progress.start(size: plan.size, files: plan.files.count)
+    }
 
     /// Finds out what there is to do. Returns the files that would be replaced.
     public func prepare(_ places: Places) async throws -> [String] {
@@ -28,8 +39,15 @@ public actor TreeCopy {
         for folder in new.folders where there.contains(FilePath.parent(folder)) {
             if try await places.target.entry(folder, follow: true) != nil { there.insert(folder) }
         }
-        let found = try await Self.each(new.files.filter { there.contains(FilePath.parent($0.to)) }, atOnce: 16) { file in
-            try await places.target.entry(file.to, follow: false) == nil ? nil : file.to
+        var found: [String] = []
+        for (folder, files) in Dictionary(grouping: new.files.filter({ there.contains(FilePath.parent($0.to)) }), by: { FilePath.parent($0.to) }) {
+            if files.count > 4, !(places.target is LocalPlace) {
+                // One list instead of many questions.
+                let names = Set(try await places.target.list(folder).map(\.name))
+                found += files.map(\.to).filter { names.contains(FilePath.name($0)) }
+            } else {
+                found += try await Self.each(files, atOnce: 16) { file in try await places.target.entry(file.to, follow: false) == nil ? nil : file.to }
+            }
         }
         (plan, existing, problems) = (new, Set(found), new.skipped)
         progress.start(size: new.size, files: new.files.count)
@@ -60,6 +78,41 @@ public actor TreeCopy {
                 if error as? FileError == .exists, !mayReplace, await Self.isSame(file, places) { await self.finish(file) } else { await self.finish(file, FileError.explain(error)) }
             }
             return nil
+        }
+        if !removals.isEmpty { try await remove(in: places.target) }
+    }
+
+    private func remove(in target: any FilePlace) async throws {
+        // Something may be missing that only the files to delete still have.
+        guard problems.isEmpty else { return problems.append((to, "Nothing was deleted, because not everything was copied.")) }
+        if let target = target as? S3Place {
+            // One look at the bucket and one request for a thousand files, instead of two for each.
+            let now = try await target.tree(to)?.entries ?? [:]
+            let good = removals.filter { item in
+                guard !item.isFolder, let entry = now[item.path] else { return item.isFolder }
+                if entry.size == item.size, entry.modified == item.targetDate { return true }
+                problems.append((item.path, "It changed since the preview, so it wasn’t deleted."))
+                return false
+            }
+            try await target.delete(good.map { ($0.target, $0.isFolder) })
+            removed += good.count
+            return removals = []
+        }
+        while let item = removals.first {
+            try Task.checkCancellation()
+            do {
+                if let now = try await target.entry(item.target, follow: true) {
+                    // Only what the user saw in the preview.
+                    if !item.isFolder, now.size != item.size || now.modified != item.targetDate { problems.append((item.path, "It changed since the preview, so it wasn’t deleted.")) } else {
+                        if let mac = target as? LocalPlace { try await mac.trash(item.target) } else if item.isFolder { try await target.deleteFolder(item.target) } else { try await target.deleteFile(item.target) }
+                        removed += 1
+                    }
+                }
+            } catch {
+                if FileCopy.canGoOn(after: error) { throw error }
+                problems.append((item.path, FileError.explain(error)))
+            }
+            removals.removeFirst()
         }
     }
 

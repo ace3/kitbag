@@ -24,6 +24,10 @@ enum SettingKey {
     static let managedFolders = "managedFolders"
     /// The app that edits files of a server.
     static let fileEditor = "fileEditor"
+    /// Buckets on the Files page, without their keys.
+    static let buckets = "buckets"
+    /// What a folder sync leaves alone, such as `.DS_Store node_modules`.
+    static let syncLeavesOut = "syncLeavesOut"
     static let vaultSync = "vaultSync"
     static let vaultHours = "vaultHours"
     /// Public keys the vault gave to ssh-agent.

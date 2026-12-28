@@ -8,6 +8,8 @@
 - [Connect and test](#connect-and-test)
 - [Use the built-in terminal](#use-the-built-in-terminal)
 - [Copy and edit files on a server](#copy-and-edit-files-on-a-server)
+- [Open an S3 bucket](#open-an-s3-bucket)
+- [Sync two folders](#sync-two-folders)
 - [Add a Google Cloud machine](#add-a-google-cloud-machine)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
@@ -125,6 +127,54 @@ Choose **Browse Files** in a host's **…** menu, or press ⇧⌘B. The **Files*
 It needs a server that offers SFTP, which nearly all SSH servers do, and a login with a key. It can't ask for a password or accept a new host key, so connect to a new server once in the terminal first. A key set to **Ask before each use** needs one approval per connection. Connections close when neither side shows the server, or after 15 minutes without use.
 
 AI agents can't use this page.
+
+## Open an S3 bucket
+
+You need the `aws` command (`brew install awscli`). It works with Amazon S3 and with services like it, such as Cloudflare R2, Backblaze B2 or MinIO.
+
+1. On the **Files** page, click the button above either side and choose **Add an S3 Bucket…**.
+2. Choose how to sign in:
+   - **AWS Profile:** one that `aws configure` or `aws configure sso` made. Kitbag never sees its credentials.
+   - **Access Key:** the key goes into the vault, as a secret under `s3/`. The vault has to be unlocked to open the bucket.
+3. Enter the bucket, or leave it empty to see all buckets of the account. For a service other than Amazon's, enter its address (`https://…`) and the region it asks for.
+4. Click **Add**. The app tries it first and tells you if something is wrong.
+
+Copying, pausing, editing and deleting work as on a server. A few things are different in a bucket:
+
+- **Folders** are only the first part of the files' names. An empty folder that you copy doesn't arrive, and a folder disappears with its last file.
+- **Renaming** copies the files inside the bucket and then deletes the old ones, so a large folder takes a while. Files over 5 GB can't be renamed.
+- **The time of a file** is when it was uploaded. The service sets it.
+- **Deleting** can't be undone, unless the bucket keeps old versions.
+- **An unfinished upload** isn't visible in the bucket, but the service keeps the parts and may charge for them. Resume it, or cancel it to remove them. Parts that nobody went on with for a week are removed the next time you open the bucket.
+
+**Share a file:** right-click it and choose **Copy Link**, for an hour, a day or 7 days. Anyone who has the link can download the file until then. It can't be taken back, except by deleting the file or the access key. With a profile that signs in for a limited time, such as single sign-on, the link ends when that sign-in does.
+
+The bucket's settings, and **Remove … From Kitbag**, are in the **…** menu above its side. Removing it only takes it off the list. The bucket stays, and so does its key in the vault.
+
+AI agents can't use buckets, and can't read the key unless you share the secret with them.
+
+## Sync two folders
+
+A sync makes one folder like the other, in one direction. It works between this Mac, servers and buckets.
+
+![What a sync would copy, replace and delete](images/sync.png)
+
+1. Open one folder on each side of the **Files** page.
+2. In the **…** menu above the folder to copy from, choose **Sync to …**. The button in the middle switches the direction.
+3. Turn on **Delete what is only in …** if the other folder should lose what the first one doesn't have. It is off at first.
+4. Under **Leave out**, enter names that should be neither copied nor deleted, with spaces between them: `node_modules *.log build/cache`.
+5. Click **Compare**. Nothing has changed yet. Uncheck what you don't want.
+6. Click **Sync**. If something will be deleted, the app shows what and asks once more.
+
+**What counts as different:** another size, or a newer file in the first folder. A file with the same size and an older time counts as the same. If the other folder's version is newer, it is marked and not checked, so you don't lose work by accident.
+
+**Safeguards:**
+
+- Files are deleted last, and only if everything else was copied.
+- A file that changed after the preview isn't deleted.
+- If the first folder is empty, a sync with deleting stops, because that is usually a wrong folder or a disk that isn't connected.
+- Links to folders, and folders you may not open, are left alone on both sides.
+- On this Mac, deleted files go to the Trash.
 
 ## Add a Google Cloud machine
 

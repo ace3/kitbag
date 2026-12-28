@@ -12,6 +12,8 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 - **Tests each hop.** You see whether the jump host, the host key or the login is the problem.
 - **Built-in terminal.** Connect in tabs inside the app, or in iTerm or Terminal. It can keep a session in tmux or screen on the server and rejoin it after the connection drops.
 - **Files.** Browse a server next to your Mac and copy files and folders both ways over SFTP, through the same routes and keys as `ssh`. Copies can pause and go on after a lost connection. Edit a server's file in your own editor; each save goes back.
+- **S3 buckets.** The same page opens buckets on Amazon S3, and on services that work like it. Use a profile of the `aws` command, or keep the access key in the vault. Large uploads can go on after a break, and a file can get a link that runs out.
+- **Folder sync.** Make a folder on a Mac, server or bucket like another one. You see every copy, replacement and deletion first, and can leave out any of them.
 - **Google Cloud machines.** Pick one from the list of your installed `gcloud`, and it becomes an ordinary host, also through Google's tunnel.
 - **Encrypted key vault.** Private keys live in one encrypted file. Unlocking it lends them to macOS's `ssh-agent`, so they work in every program. It can sync through Dropbox, iCloud Drive or an S3 bucket.
 - **Secrets.** The same vault keeps passwords, tokens and other values as JSON, at paths such as `myapp/staging/db`, with their last 10 versions. It imports `.env` files, JSON, and what HashiCorp Vault's `vault kv get -format=json` prints.
@@ -43,7 +45,7 @@ shasum -a 256 -c Kitbag.zip.sha256
 
 ## Privacy
 
-The app has no analytics and no update check. It makes no network requests itself; it runs tools you already have: `ssh`, `ssh-keygen`, `ssh-add`, `cloudflared`, `aws` for S3 sync, and `gcloud` for Google Cloud machines. Vault sync uploads only the encrypted file.
+The app has no analytics and no update check. It makes no network requests itself; it runs tools you already have: `ssh`, `ssh-keygen`, `ssh-add`, `cloudflared`, `aws` for S3 buckets and vault sync, and `gcloud` for Google Cloud machines. Vault sync uploads only the encrypted file.
 
 The vault's code hasn't had an independent security review. How it encrypts is described in [the guide](docs/GUIDE.md#how-the-vault-is-encrypted).
 

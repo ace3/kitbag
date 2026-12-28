@@ -69,6 +69,7 @@ public struct LocalPlace: FilePlace {
     public func makeFolder(_ path: String) async throws { try await Self.run { try Self.check(mkdir(path, 0o777)) } }
     /// For what this app made itself. What the user deletes goes to the Trash instead.
     public func deleteFile(_ path: String) async throws { try await Self.run { try Self.check(unlink(path)) } }
+    public func trash(_ path: String) async throws { try await Self.run { try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) } }
     public func deleteFolder(_ path: String) async throws { try await Self.run { try Self.check(rmdir(path)) } }
     public func move(_ path: String, to new: String, replacing: Bool) async throws { try await Self.run { try Self.check(replacing ? rename(path, new) : renamex_np(path, new, UInt32(RENAME_EXCL))) } }
     public func setMode(_ path: String, _ mode: UInt16) async throws { try await Self.run { try Self.check(chmod(path, mode)) } }

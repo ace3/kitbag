@@ -272,7 +272,7 @@ public final class SFTPPlace: FilePlace, @unchecked Sendable {
             var data = Data()
             // A server may send less than it was asked for.
             while data.count < count {
-                let (start, missing) = (offset + UInt64(data.count), UInt32(count - data.count))
+                let (start, missing) = (offset + UInt64(data.count), UInt32(min(chunk, count - data.count)))
                 var answer = try await place.ask(.read) { $0.add(handle); $0.add(start); $0.add(missing) }
                 if answer.type == .status, var body = Optional(answer.body), try body.number() == 1 { break }
                 guard answer.type == .data else { throw SFTPPlace.problem(&answer) }
@@ -283,7 +283,17 @@ public final class SFTPPlace: FilePlace, @unchecked Sendable {
             return data
         }
 
-        func write(_ data: Data, at offset: UInt64) async throws { try await place.done(.write) { $0.add(handle); $0.add(offset); $0.add(data) } }
+        func write(_ data: Data, at offset: UInt64) async throws {
+            guard data.count > chunk else { return try await place.done(.write) { $0.add(handle); $0.add(offset); $0.add(data) } }
+            // Larger pieces come from places that work in larger ones.
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for start in stride(from: 0, to: data.count, by: chunk) {
+                    let piece = Data(data.dropFirst(start).prefix(chunk))
+                    group.addTask { try await write(piece, at: offset + UInt64(start)) }
+                }
+                try await group.waitForAll()
+            }
+        }
         func entry() async throws -> FileEntry { try await place.attributes(.fstat, name, handle) }
         func finish() async throws {
             guard place.has("fsync@openssh.com") else { return }

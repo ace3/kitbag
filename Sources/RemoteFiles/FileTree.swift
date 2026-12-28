@@ -40,13 +40,24 @@ public enum FileTree {
         case .other: plan.skipped.append((from, "It isn’t a file or a folder."))
         case .folder:
             plan.folders.append(to)
+            if let all = try await source.tree(from) {
+                plan.skipped += all.skipped
+                var names: Set<String> = []
+                // Sorted, so parents come first.
+                for (path, entry) in all.entries.sorted(by: { $0.key < $1.key }) {
+                    if isMac, !names.insert(Self.macName(path)).inserted { plan.skipped.append((FilePath.join(from, path), "This Mac can’t tell its name from another one in the folder.")) } else if entry.kind == .folder {
+                        plan.folders.append(FilePath.join(to, path))
+                    } else { plan.files.append(File(from: FilePath.join(from, path), to: FilePath.join(to, path), size: entry.size)) }
+                }
+                return
+            }
             let entries: [FileEntry]
             do { entries = try await source.list(from) } catch FileError.denied { return plan.skipped.append((from, "You have no permission to open it.")) }
             var names: Set<String> = []
             for entry in entries.sorted(by: { $0.name < $1.name }) {
                 let path = FilePath.join(from, entry.name)
                 // A Mac usually takes `Readme` and `README` for the same file.
-                if isMac, !names.insert(entry.name.precomposedStringWithCanonicalMapping.lowercased()).inserted {
+                if isMac, !names.insert(Self.macName(entry.name)).inserted {
                     plan.skipped.append((path, "This Mac can’t tell its name from another one in the folder."))
                     continue
                 }
@@ -55,8 +66,12 @@ public enum FileTree {
         }
     }
 
-    /// Makes the folders that aren't there yet.
+    /// A Mac's disk usually ignores case.
+    static func macName(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
+
+    /// Makes the folders that aren't there yet. A bucket has none: they come with the files in them.
     public static func makeFolders(_ folders: [String], in place: any FilePlace) async throws {
+        if place is any ObjectPlace { return }
         for folder in folders {
             guard let there = try await place.entry(folder, follow: true) else { try await place.makeFolder(folder); continue }
             guard there.kind == .folder else { throw FileError.exists }
@@ -67,6 +82,7 @@ public enum FileTree {
     public static func delete(_ path: String, in place: any FilePlace) async throws {
         guard let entry = try await place.entry(path, follow: false) else { return }
         guard entry.kind == .folder else { return try await place.deleteFile(path) }
+        if try await place.deleteTree(path) { return }
         for entry in try await place.list(path) {
             try Task.checkCancellation()
             guard !entry.isUnreadable else { throw FileError.badName(entry.name) }

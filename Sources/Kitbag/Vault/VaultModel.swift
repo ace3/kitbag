@@ -1,4 +1,5 @@
 import AppKit
+import RemoteFiles
 import SSHRuntime
 import SSHVault
 import SwiftUI
@@ -37,7 +38,7 @@ final class VaultModel {
     /// What agents may see, with everything inside.
     private(set) var sharedFolders: [String] = []
     private(set) var sharedHosts: [String] = []
-    @ObservationIgnored var onLock: () -> Void = {}
+    @ObservationIgnored var onLock: [() -> Void] = []
     /// The open secret. Gone when the vault locks, because it holds readable values.
     var draft: SecretDraft?
     /// What to do once the user has agreed to lose the draft's changes.
@@ -149,7 +150,7 @@ final class VaultModel {
         logins = []
         sharedFolders = []
         sharedHosts = []
-        onLock()
+        onLock.forEach { $0() }
         (draft, afterDiscarding, afterUpgrading, isImporting) = (nil, nil, nil, false)
         (loginDraft, afterDiscardingLogin, afterUpgradingForLogins) = (nil, nil, nil)
         if phase == .unlocked { phase = .locked }
@@ -323,6 +324,27 @@ final class VaultModel {
     /// Asks first when this would be the vault's first secret.
     func prepareForSecrets(then action: @escaping () -> Void) {
         if vault?.holdsSecrets == false { afterUpgrading = action } else { action() }
+    }
+
+    var holdsSecrets: Bool { vault?.holdsSecrets == true }
+
+    /// The access key of a bucket, as a secret of its own or as a new version of the one that is there.
+    func saveKeys(_ keys: S3Keys, for name: String, in old: UUID?) async -> UUID? {
+        let value = JSONValue.object([.init("access_key_id", .string(keys.id)), .init("secret_access_key", .string(keys.secret))])
+        if let old, secrets.contains(where: { $0.id == old }) { return await change("Save the Access Key", { try $0.setSecret(old, to: value) }) ? old : nil }
+        let plain = String(name.lowercased().map { Secret.isValidPath("a\($0)") && $0 != "/" ? $0 : "-" }.prefix(80)), used = Set(secrets.map(\.path))
+        var path = "s3/\(Secret.isValidPath(plain) ? plain : "bucket")", number = 2
+        let first = path
+        while used.contains(path) { path = "\(first)-\(number)"; number += 1 }
+        return await change("Save the Access Key", { [path] in try $0.addSecret(at: path, value) }) ? secrets.first { $0.path == path }?.id : nil
+    }
+
+    func keys(in secret: UUID) throws -> S3Keys {
+        guard phase == .unlocked else { throw FileError.failed("Unlock the vault first. The access key of this bucket is in it.") }
+        guard let value = secrets.first(where: { $0.id == secret })?.value, case .string(let id)? = value["access_key_id"], case .string(let key)? = value["secret_access_key"] else {
+            throw FileError.failed("The vault no longer has the access key of this bucket. Enter it again in the bucket’s settings.")
+        }
+        return S3Keys(id: id, secret: key)
     }
 
     func open(_ secret: Secret?) {

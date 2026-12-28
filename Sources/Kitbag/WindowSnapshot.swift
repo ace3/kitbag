@@ -145,10 +145,11 @@ enum WindowSnapshot {
                 files.permissions = .init(pane: pane, spot: spot, path: "\(pane.path)/\(entry.name)", entry: entry)
                 return
             }
-            if step.hasPrefix("open=") || step.hasPrefix("trash=") {
+            if step.hasPrefix("open=") {
                 guard let entry = pane.shown.first(where: { $0.name == parts[1] }) else { return print("  not found: \(value)") }
-                return step.hasPrefix("open=") ? files.openEntry(entry, in: pane) : files.delete([entry], in: pane)
+                return files.openEntry(entry, in: pane)
             }
+            if step.hasPrefix("trash=") { return files.delete(pane.shown.filter { parts[1].split(separator: "+").map(String.init).contains($0.name) }, in: pane) }
             if step.hasPrefix("go=") { files.go(to: parts[1], in: pane) } else { pane.selection = Set(parts[1].split(separator: "+").map(String.init)) }
             return
         }

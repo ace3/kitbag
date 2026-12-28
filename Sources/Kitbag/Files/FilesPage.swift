@@ -15,7 +15,7 @@ struct FilesPage: View {
                 PaneView(model: model, files: files, pane: files.right).frame(minWidth: 260)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !files.transfers.isEmpty || !files.edits.isEmpty { WorkList(files: files) }
+            if !files.transfers.isEmpty || !files.edits.isEmpty || files.jobs.contains(where: \.isShown) { WorkList(files: files) }
         }
         .onAppear { files.start() }
         .sheet(item: $files.permissions) { PermissionsSheet(files: files, target: $0) }
@@ -46,7 +46,6 @@ private struct PaneView: View {
                     .glassMenu()
                     .accessibilityLabel("Place on the \(side): \(pane.spot?.title ?? "none")")
                 Spacer(minLength: 0)
-                if pane.isLoading { ProgressView().controlSize(.small) }
                 Button("Copy to the \(isRight ? "left" : "right")", systemImage: isRight ? "arrow.left" : "arrow.right") { files.copySelection(from: pane) }
                     .labelStyle(.iconOnly)
                     .glassButton(circle: true)
@@ -77,7 +76,7 @@ private struct PaneView: View {
             .padding(.horizontal, 12)
             .frame(height: 30)
             Divider()
-            content
+            content.overlay(alignment: .top) { if files.isBusy(pane) { BusyBar().accessibilityLabel("Working on the \(side)") } }
         }
         .onChange(of: pane.path, initial: true) { address = pane.path }
         .onChange(of: pane.selection) { if !pane.selection.isEmpty { files.usedRight = isRight } }
@@ -117,10 +116,13 @@ private struct PaneView: View {
         Table(of: FileEntry.self, selection: $pane.selection, sortOrder: $pane.order) {
             TableColumn("Name", value: \.name, comparator: .localizedStandard) { entry in
                 HStack(spacing: 6) {
-                    Image(systemName: entry == FilePane.up ? "arrow.turn.left.up" : entry.symbol).foregroundStyle(entry.opensAsFolder ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 16)
-                    Text(entry.name).lineLimit(1).truncationMode(.middle)
+                    let job = files.job(for: entry, in: pane)
+                    if job != nil { ProgressView().controlSize(.mini).frame(width: 16) } else {
+                        Image(systemName: entry == FilePane.up ? "arrow.turn.left.up" : entry.symbol).foregroundStyle(entry.opensAsFolder ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 16)
+                    }
+                    Text(entry.name).lineLimit(1).truncationMode(.middle).foregroundStyle(job == nil ? .primary : .secondary)
                 }
-                .help(entry == FilePane.up ? "Go up to \(FilePath.parent(pane.path))" : entry.name)
+                .help(entry == FilePane.up ? "Go up to \(FilePath.parent(pane.path))" : files.job(for: entry, in: pane)?.title ?? entry.name)
                 .accessibilityLabel(entry == FilePane.up ? "Enclosing folder" : entry.name)
             }
             .width(min: 90, ideal: 130)
@@ -273,7 +275,7 @@ private struct WorkList: View {
         VStack(spacing: 0) {
             Divider()
             HStack {
-                Text("Transfers").font(.callout.weight(.semibold))
+                Text("Activity").font(.callout.weight(.semibold))
                 Spacer()
                 Button("Clear Finished") { files.clearFinished() }.buttonStyle(.link).disabled(!files.transfers.contains { $0.state == .done })
             }
@@ -281,6 +283,7 @@ private struct WorkList: View {
             .frame(height: 30)
             ScrollView {
                 VStack(spacing: 0) {
+                    ForEach(files.jobs.filter(\.isShown)) { JobRow(files: files, job: $0) }
                     ForEach(files.edits) { EditRow(files: files, edit: $0) }
                     ForEach(files.transfers) { TransferRow(files: files, transfer: $0) }
                 }
@@ -288,14 +291,57 @@ private struct WorkList: View {
                 .padding(.bottom, 8)
             }
             // As tall as its rows, up to a third of a small window.
-            .frame(height: min(190, CGFloat(files.edits.count + files.transfers.count) * 44 + 8))
+            .frame(height: min(190, CGFloat(files.jobs.count(where: \.isShown) + files.edits.count + files.transfers.count) * 44 + 8))
         }
+    }
+}
+
+/// A light that runs along the top of a side while something happens there.
+private struct BusyBar: View {
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        TimelineView(.animation(paused: isStill)) { context in
+            GeometryReader { geometry in
+                let width = geometry.size.width, part = isStill ? 1 : 0.3
+                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+                Capsule().fill(.tint).frame(width: width * part).offset(x: isStill ? 0 : (phase * (1 + part) - part) * width)
+            }
+        }
+        .frame(height: 3)
+        .clipped()
+        .allowsHitTesting(false)
+    }
+}
+
+private struct JobRow: View {
+    let files: FilesModel
+    let job: FileJob
+
+    var body: some View {
+        TimelineView(.periodic(from: job.start, by: 1)) { context in
+            WorkRow(symbol: job.symbol, name: job.title, detail: detail(at: context.date), progress: job.names.count > 1 && !job.isUpdating && job.canStop ? Double(job.done) / Double(job.names.count) : nil, isWorking: true) {
+                if job.canStop, !job.isUpdating { Button("Stop \(job.title)", systemImage: "xmark") { files.stop(job) }.disabled(job.isStopping).help("Stop. What is deleted already stays deleted.") }
+            }
+        }
+    }
+
+    private func detail(at date: Date) -> String {
+        var parts = [job.spot.title]
+        if job.isUpdating { parts.append("updating the list") } else if job.isStopping { parts.append("stopping") } else {
+            if job.names.count > 1, job.canStop { parts.append("\(job.done) of \(job.names.count)") }
+            if job.removed > job.done { parts.append("\(job.removed) files and folders deleted") }
+        }
+        let time = Duration.seconds(max(0, date.timeIntervalSince(job.start)).rounded(.down))
+        return (parts + [time.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))]).joined(separator: " · ")
     }
 }
 
 private struct WorkRow<Actions: View>: View {
     let symbol: String, name: String, detail: String
     var progress: Double?
+    /// Turns, for what has no measure of how far it is.
+    var isWorking = false
     var isProblem = false
     @ViewBuilder let actions: Actions
 
@@ -307,6 +353,7 @@ private struct WorkRow<Actions: View>: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).truncationMode(.middle).help(detail)
             }
             Spacer(minLength: 8)
+            if isWorking { ProgressView().controlSize(.small).accessibilityLabel(name) }
             if let progress { ProgressView(value: progress).frame(width: 140).accessibilityLabel("Progress of \(name)") }
             actions.labelStyle(.iconOnly).buttonStyle(.borderless)
         }

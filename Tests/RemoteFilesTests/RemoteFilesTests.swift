@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SSHRuntime
 import Testing
 @testable import RemoteFiles
@@ -203,7 +204,9 @@ private let mac = LocalPlace()
         try folder.write(Data("1".utf8), "keep/file"); try folder.write(Data("1".utf8), "src/a/file")
         try FileManager.default.createSymbolicLink(atPath: folder["src/link"], withDestinationPath: "../keep")
         #expect(try await FileTree.count(folder["src"], in: place) == 4)
-        try await FileTree.delete(folder["src"], in: place)
+        let removed = Mutex(0)
+        try await FileTree.delete(folder["src"], in: place) { removed.withLock { $0 += 1 } }
+        #expect(removed.withLock { $0 } == 4)
         #expect(folder.names == ["keep"] && folder.data("keep/file") != nil)
     }
 }

@@ -110,11 +110,11 @@ class Handler(BaseHTTPRequestHandler):
         prefix, delimiter, after, most = query.get("prefix", ""), query.get("delimiter"), query.get("continuation-token", ""), min(3, int(query.get("max-keys", 1000)))
         rows, common, last = [], [], ""
         for key in sorted(k for k in objects if k.startswith(prefix)):
-            row = key
-            if delimiter and delimiter in key[len(prefix):]: row = prefix + key[len(prefix):].split(delimiter)[0] + delimiter
+            row, is_folder = key, delimiter and delimiter in key[len(prefix):]
+            if is_folder: row = prefix + key[len(prefix):].split(delimiter)[0] + delimiter
             if row <= after or row in common: continue
             if len(rows) + len(common) == most: break
-            common.append(row) if row != key else rows.append(key)
+            common.append(row) if is_folder else rows.append(key)
             last = row
         else: last = ""
         quote = urllib.parse.quote if query.get("encoding-type") == "url" else escape

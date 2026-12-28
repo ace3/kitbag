@@ -133,6 +133,7 @@ struct PaletteCommand {
         SidebarPage.allCases.dropFirst().map { page in PaletteCommand(title: "Open \(page.title)", symbol: page.symbol) { $0.page = page } } + [
             PaletteCommand(title: model.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar", symbol: "sidebar.left") { $0.toggleSidebar() },
             PaletteCommand(title: "Open Calculator Window", symbol: SidebarPage.calculator.symbol) { $0.quickCalculator.show() },
+            PaletteCommand(title: "Open Terminal Window", symbol: SidebarPage.terminal.symbol) { $0.quickTerminal.show() },
             PaletteCommand(title: "New Terminal on This Mac", symbol: "plus.rectangle") { $0.openLocalTerminal() },
         ]
     }

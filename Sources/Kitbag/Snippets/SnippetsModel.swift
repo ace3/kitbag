@@ -13,6 +13,8 @@ final class SnippetsModel {
         let title: String
         let code: String
         var runs = false
+        /// The terminal it was picked for.
+        var session: UUID?
     }
 
     private(set) var phase = Phase.noFolder

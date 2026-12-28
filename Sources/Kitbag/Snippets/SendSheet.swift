@@ -78,7 +78,7 @@ struct SendSheet: View {
         .frame(width: 520)
         .onAppear {
             runs = sending.runs
-            let selected = model.terminals.selected
+            let selected = sending.session.flatMap { id in model.terminals.sessions.first { $0.id == id } } ?? model.terminals.main.selected
             if selected?.phase == .running { target = selected.map { .session($0.id) } } else if let host = model.selectedHost, hosts.contains(host.alias) { target = .host(host.alias) }
         }
     }
@@ -88,7 +88,7 @@ struct SendSheet: View {
     private func name(of session: TerminalSession, in sessions: [TerminalSession]) -> String {
         let same = sessions.filter { $0.alias == session.alias }
         guard same.count > 1, let index = same.firstIndex(where: { $0.id == session.id }) else { return session.alias }
-        return "\(session.alias), tab \(index + 1)"
+        return "\(session.alias) (\(index + 1))"
     }
 
     private func values(_ fillIns: [FillIn]) -> [String: String] { Dictionary(uniqueKeysWithValues: fillIns.map { ($0.name, typed[$0.name] ?? preset($0)) }) }
@@ -118,9 +118,7 @@ struct SendSheet: View {
         case .session:
             guard let session, session.phase == .running else { return }
             session.screen.insert(code, runs: runs)
-            model.terminals.selectedID = session.id
-            model.page = .terminal
-            session.screen.focus()
+            model.show(session)
         case .host(let alias): model.openTerminal(alias, waiting: .init(title: sending.title, code: code, runs: runs))
         case .mac: model.openLocalTerminal(waiting: .init(title: sending.title, code: code, runs: runs))
         case nil: break

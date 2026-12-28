@@ -4,20 +4,22 @@ import SwiftUI
 /// The button on the Terminal page that puts a snippet at the prompt of the open connection.
 struct SnippetPickerButton: View {
     let model: AppModel
+    let group: TerminalGroup
     let session: TerminalSession
 
     var body: some View {
-        Button("Snippets", systemImage: SidebarPage.snippets.symbol) { model.terminals.isPickingSnippet = true }
+        Button("Snippets", systemImage: SidebarPage.snippets.symbol) { group.isPickingSnippet = true }
             .glassButton()
             .accessibilityLabel("Insert Snippet")
             .disabled(session.phase != .running)
             .help("Send a snippet to this connection (⇧⌘K)")
-            .popover(isPresented: Bindable(model.terminals).isPickingSnippet, arrowEdge: .bottom) { SnippetPicker(model: model, session: session) }
+            .popover(isPresented: Bindable(group).isPickingSnippet, arrowEdge: .bottom) { SnippetPicker(model: model, group: group, session: session) }
     }
 }
 
 private struct SnippetPicker: View {
     let model: AppModel
+    let group: TerminalGroup
     let session: TerminalSession
     @ViewState private var query = ""
     @ViewState private var highlighted: String?
@@ -43,7 +45,7 @@ private struct SnippetPicker: View {
             case .noFolder, .failed:
                 VStack(spacing: 10) {
                     Text(snippets.phase == .noFolder ? "Choose a folder for your snippets first." : "Your snippets can’t be read.").foregroundStyle(.secondary)
-                    Button("Open Snippets") { close(); model.page = .snippets }.glassButton()
+                    Button("Open Snippets") { close(); model.openWindow(); model.page = .snippets }.glassButton()
                 }
                 .frame(maxWidth: .infinity, minHeight: 110)
             case .loading: ProgressView().frame(maxWidth: .infinity, minHeight: 110)
@@ -126,12 +128,14 @@ private struct SnippetPicker: View {
         close()
         // Several lines run on their own where pastes aren't held back. The sheet says so.
         if !FillIn.all(in: choice.code).isEmpty || (TerminalInput.visible(choice.code).contains("\n") && !session.screen.waitsWithPastes) {
-            model.snippets.sending = .init(title: choice.title, code: choice.code, runs: runs)
+            model.snippets.sending = .init(title: choice.title, code: choice.code, runs: runs, session: session.id)
+            // The sheet is in the main window.
+            if group.isQuick { model.openWindow() }
         } else {
             session.screen.insert(choice.code, runs: runs)
             session.screen.focus()
         }
     }
 
-    private func close() { model.terminals.isPickingSnippet = false }
+    private func close() { group.isPickingSnippet = false }
 }

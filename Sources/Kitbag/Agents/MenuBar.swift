@@ -21,6 +21,7 @@ struct MenuBarMenu: View {
         }
         Divider()
         Button("Open Kitbag") { model.openWindow() }
+        Button("Terminal") { model.quickTerminal.show() }
         Button("Calculator") { model.quickCalculator.show() }
         Button("Agents…") { open(.agents) }
         Divider()

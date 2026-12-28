@@ -159,6 +159,7 @@ final class AppModel {
     let snippets: SnippetsModel
     let calculator: CalculatorModel
     let quickCalculator: QuickCalculator
+    let quickTerminal: QuickTerminal
     let disk: DiskModel
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
@@ -230,6 +231,7 @@ final class AppModel {
         snippets = SnippetsModel(home: home, defaults: defaults)
         calculator = CalculatorModel(home: home, defaults: defaults)
         quickCalculator = QuickCalculator(defaults: defaults)
+        quickTerminal = QuickTerminal(defaults: defaults)
         disk = DiskModel(home: home)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
         browser.showVault = { [weak self] in
@@ -240,6 +242,9 @@ final class AppModel {
         snippets.show = { [weak self] in self?.notice = $0 }
         calculator.show = { [weak self] in self?.notice = $0 }
         quickCalculator.model = self
+        quickTerminal.model = self
+        terminals.onQuickEmpty = { [weak self] in self?.quickTerminal.hide() }
+        terminals.quickWindow = { [weak self] in self?.quickTerminal.window }
         disk.show = { [weak self] in self?.notice = $0 }
         files.connect = { [weak self] in
             guard let self else { throw FileError.failed("Kitbag is quitting.") }
@@ -287,7 +292,7 @@ final class AppModel {
     }
 
     /// Agents and Chrome need the app while its window is closed.
-    var staysInMenuBar: Bool { agents.isOn || browser.isOn || quickCalculator.hotKey != nil }
+    var staysInMenuBar: Bool { agents.isOn || browser.isOn || quickCalculator.shortcut.hotKey != nil || quickTerminal.shortcut.hotKey != nil }
 
     // MARK: Loading
 
@@ -785,11 +790,16 @@ final class AppModel {
         } catch let error as ConfigRejected { throw FileError.failed("ssh can’t use this host: \(error.message)") }
     }
 
-    /// Connects on the Terminal page, in a new tab or again in that of an ended session.
+    /// Connects on the Terminal page, or in the window over every app.
     /// `waiting` is offered there once the server is ready.
-    func openTerminal(_ alias: String, in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
-        finishEditing()
-        guard canConnect(to: alias) else { return }
+    func openTerminal(_ alias: String, at place: TerminalPlace = .newTab(), waiting: TerminalSession.Waiting? = nil) {
+        let group = terminals.group(for: place)
+        if !group.isQuick { finishEditing() }
+        guard canConnect(to: alias) else {
+            // The reason is in the main window.
+            if group.isQuick { openWindow() }
+            return
+        }
         let configPath = isUserConfig ? nil : configPath, home = home
         Task {
             var agent: PrivateAgent?
@@ -803,29 +813,46 @@ final class AppModel {
                     }
                 } catch {
                     notice = Notice(title: "Can’t Connect to “\(alias)”", message: (error as? ConfigRejected)?.message ?? explain(error))
+                    if group.isQuick { openWindow() }
                     return
                 }
             }
             let keeper = keeper(of: alias)
-            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, agent: agent?.socket), keeper: keeper, agent: agent, home: home, in: old, waiting: waiting)
-            page = .terminal
+            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, agent: agent?.socket), keeper: keeper, agent: agent, home: home, at: place, waiting: waiting)
+            showTerminals(group)
         }
     }
 
-    /// In the folder of the open tab, if that is one of this Mac too.
-    /// In `folder`, or where the open tab is.
-    func openLocalTerminal(folder: String? = nil, in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
-        finishEditing()
-        let current = old ?? terminals.selected
-        terminals.openLocal(folder: folder ?? current.flatMap { $0.isLocal ? $0.screen.folder : nil } ?? home, home: home, in: old, waiting: waiting)
-        page = .terminal
+    private func showTerminals(_ group: TerminalGroup) { if group.isQuick { quickTerminal.show() } else { page = .terminal } }
+
+    /// Shows a terminal, wherever it is.
+    func show(_ session: TerminalSession) {
+        guard let group = terminals.group(of: session) else { return }
+        group.select(session)
+        showTerminals(group)
     }
 
-    func openAgain(_ session: TerminalSession) { session.isLocal ? openLocalTerminal(in: session) : openTerminal(session.alias, in: session) }
+    /// In `folder`, or where the open tab is.
+    func openLocalTerminal(folder: String? = nil, at place: TerminalPlace = .newTab(), waiting: TerminalSession.Waiting? = nil) {
+        let group = terminals.group(for: place)
+        if !group.isQuick { finishEditing() }
+        let current = place.session ?? group.selected
+        terminals.openLocal(folder: folder ?? current.flatMap { $0.isLocal ? $0.screen.folder : nil } ?? home, home: home, at: place, waiting: waiting)
+        showTerminals(group)
+    }
+
+    func openAgain(_ session: TerminalSession) { session.isLocal ? openLocalTerminal(at: .again(session)) : openTerminal(session.alias, at: .again(session)) }
 
     /// Another tab for what the open one shows, or for this Mac.
-    func openSameTerminal() {
-        if page == .terminal, let session = terminals.selected, !session.isLocal { openTerminal(session.alias) } else { openLocalTerminal() }
+    func openSameTerminal(in group: TerminalGroup? = nil) {
+        let group = group ?? terminals.main, place = TerminalPlace.newTab(isQuick: group.isQuick)
+        if group.isQuick || page == .terminal, let session = group.selected, !session.isLocal { openTerminal(session.alias, at: place) } else { openLocalTerminal(at: place) }
+    }
+
+    /// A second one for what the open pane shows, next to it.
+    func splitTerminal(_ axis: PaneAxis, in group: TerminalGroup) {
+        guard let session = group.selected else { return }
+        if session.isLocal { openLocalTerminal(at: .beside(session, axis)) } else { openTerminal(session.alias, at: .beside(session, axis)) }
     }
 
     func keeper(of alias: String) -> SessionKeeper? {

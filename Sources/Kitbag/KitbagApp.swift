@@ -13,6 +13,7 @@ struct KitbagApp: App {
     @AppStorage(SettingKey.agentAccess) private var hasAgentAccess = false
     @AppStorage(SettingKey.browserAccess) private var hasBrowserAccess = false
     @AppStorage(SettingKey.calculatorShortcut) private var calculatorShortcut = ""
+    @AppStorage(SettingKey.terminalShortcut) private var terminalShortcut = ""
 
     init() {
         SettingKey.registerDefaults(in: .standard)
@@ -29,7 +30,7 @@ struct KitbagApp: App {
         .restorationBehavior(.disabled)
         .commands { AppCommands(model: model) }
         Settings { SettingsView(model: model) }
-        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess || !calculatorShortcut.isEmpty } set: { if !$0 { (model.agents.isOn, model.browser.isOn, model.quickCalculator.hotKey) = (false, false, nil) } }) {
+        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess || !calculatorShortcut.isEmpty || !terminalShortcut.isEmpty } set: { if !$0 { (model.agents.isOn, model.browser.isOn, model.quickCalculator.shortcut.hotKey, model.quickTerminal.shortcut.hotKey) = (false, false, nil, nil) } }) {
             MenuBarMenu(model: model)
         } label: { MenuBarIcon(vault: model.vault) }
     }
@@ -52,7 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KitbagApp.model.explainMove()
         KitbagApp.model.agents.start()
         KitbagApp.model.browser.start()
-        KitbagApp.model.quickCalculator.start()
+        KitbagApp.model.quickCalculator.shortcut.start()
+        KitbagApp.model.quickTerminal.shortcut.start()
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.leaveDockIfClosed() }
         }
@@ -190,6 +192,10 @@ struct MenuState: Equatable {
     let hasChanges: Bool
     /// The Terminal page shows a session.
     let hasSession: Bool
+    /// Its tab has more than one.
+    let hasPanes: Bool
+    /// The Files page is shown.
+    let hasFiles: Bool
 
     init(_ model: AppModel) {
         spaces = model.spaces
@@ -197,7 +203,9 @@ struct MenuState: Equatable {
         isSidebarVisible = model.isSidebarVisible
         terminal = model.terminalApp
         hasChanges = model.hasChanges && model.conflicts.isEmpty
-        hasSession = model.page == .terminal && model.terminals.selected != nil
+        hasSession = model.page == .terminal && model.terminals.main.selected != nil
+        hasPanes = hasSession && (model.terminals.main.selectedTab?.panes.ids.count ?? 0) > 1
+        hasFiles = model.page == .files
     }
 
     /// SwiftUI rebuilds a menu only when it opens. Until then the shortcuts of new groups don't exist
@@ -239,18 +247,18 @@ private struct AppCommands: Commands {
             Button("Restore a Backup…") { model.finishEditing(); model.sheet = .backups }
             Divider()
             Button("Close") {
-                // Like a browser: the tab first.
-                if state?.hasSession == true, let session = model.terminals.selected { model.terminals.close(session) } else { NSApp.keyWindow?.performClose(nil) }
+                // Like a browser: the tab first, or the pane.
+                if state?.hasSession == true, let session = model.terminals.main.selected { model.terminals.close(session) } else { NSApp.keyWindow?.performClose(nil) }
             }
                 .keyboardShortcut("w", modifiers: .command)
         }
         CommandMenu("Host") { HostMenu(model: model, host: state?.host, terminal: state?.terminal ?? .terminal) }
-        CommandMenu("Terminal") { TerminalMenu(model: model, hasSession: state?.hasSession == true) }
+        CommandMenu("Terminal") { TerminalMenu(model: model, hasSession: state?.hasSession == true, hasPanes: state?.hasPanes == true) }
         CommandGroup(replacing: .sidebar) {
             Button(state?.isSidebarVisible != false ? "Hide Sidebar" : "Show Sidebar") { model.toggleSidebar() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
         }
-        CommandMenu("Go") { GoMenu(model: model, spaces: state?.spaces ?? []) }
+        CommandMenu("Go") { GoMenu(model: model, spaces: state?.spaces ?? [], hasFiles: state?.hasFiles == true) }
     }
 }
 
@@ -287,24 +295,46 @@ private struct HostMenu: View {
 private struct TerminalMenu: View {
     let model: AppModel
     let hasSession: Bool
+    let hasPanes: Bool
+
+    /// Only while they do something: other pages use some of the same keys.
+    private func keys(_ key: KeyEquivalent, _ modifiers: EventModifiers, _ isUsed: Bool) -> KeyboardShortcut? { isUsed ? KeyboardShortcut(key, modifiers: modifiers) : nil }
 
     var body: some View {
-        let terminals = model.terminals
+        let terminals = model.terminals, group = terminals.main
         Button(hasSession ? "New Tab Like This One" : "New Tab") { model.openSameTerminal() }.keyboardShortcut("t", modifiers: .command)
         Button("New Tab on This Mac") { model.openLocalTerminal() }.keyboardShortcut("t", modifiers: [.command, .option])
+        Button("Terminal Window Over Any App") { model.quickTerminal.show() }
         Divider()
         Group {
-            Button("Find…") { terminals.selected?.screen.find(.showFindInterface) }.keyboardShortcut("f", modifiers: .command)
-            Button("Find Next") { terminals.selected?.screen.find(.nextMatch) }.keyboardShortcut("g", modifiers: .command)
-            Button("Find Previous") { terminals.selected?.screen.find(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("Split Right") { model.splitTerminal(.across, in: group) }.keyboardShortcut(keys("d", .command, hasSession))
+            Button("Split Down") { model.splitTerminal(.down, in: group) }.keyboardShortcut(keys("d", [.command, .shift], hasSession))
+        }
+        .disabled(!hasSession)
+        Group {
+            Button("Next Pane") { group.selectAdjacentPane(1) }.keyboardShortcut(keys("]", .command, hasPanes))
+            Button("Previous Pane") { group.selectAdjacentPane(-1) }.keyboardShortcut(keys("[", .command, hasPanes))
+            Menu("Go to Pane") {
+                Button("Left") { group.selectPane(.left) }.keyboardShortcut(keys(.leftArrow, [.command, .control], hasPanes))
+                Button("Right") { group.selectPane(.right) }.keyboardShortcut(keys(.rightArrow, [.command, .control], hasPanes))
+                Button("Above") { group.selectPane(.up) }.keyboardShortcut(keys(.upArrow, [.command, .control], hasPanes))
+                Button("Below") { group.selectPane(.down) }.keyboardShortcut(keys(.downArrow, [.command, .control], hasPanes))
+            }
+        }
+        .disabled(!hasPanes)
+        Divider()
+        Group {
+            Button("Find…") { group.selected?.screen.find(.showFindInterface) }.keyboardShortcut("f", modifiers: .command)
+            Button("Find Next") { group.selected?.screen.find(.nextMatch) }.keyboardShortcut("g", modifiers: .command)
+            Button("Find Previous") { group.selected?.screen.find(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
             Divider()
-            Button("Insert Snippet…") { if terminals.selected?.phase == .running { terminals.isPickingSnippet = true } }.keyboardShortcut("k", modifiers: [.command, .shift])
+            Button("Insert Snippet…") { if group.selected?.phase == .running { group.isPickingSnippet = true } }.keyboardShortcut("k", modifiers: [.command, .shift])
             Divider()
             Button("Bigger Text") { terminals.changeSize(by: 1) }.keyboardShortcut("+", modifiers: .command)
             Button("Smaller Text") { terminals.changeSize(by: -1) }.keyboardShortcut("-", modifiers: .command)
             Divider()
-            Button("Next Tab") { terminals.selectAdjacent(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
-            Button("Previous Tab") { terminals.selectAdjacent(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
+            Button("Next Tab") { group.selectAdjacentTab(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
+            Button("Previous Tab") { group.selectAdjacentTab(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
         }
         .disabled(!hasSession)
     }
@@ -313,6 +343,7 @@ private struct TerminalMenu: View {
 private struct GoMenu: View {
     let model: AppModel
     let spaces: [HostSpace]
+    let hasFiles: Bool
 
     private static func shortcut(_ page: SidebarPage, _ index: Int) -> KeyboardShortcut {
         switch page {
@@ -325,6 +356,13 @@ private struct GoMenu: View {
     }
 
     var body: some View {
+        if hasFiles {
+            let files = model.files
+            Button("Back") { files.goBack(files.active) }.keyboardShortcut("[", modifiers: .command)
+            Button("Forward") { files.goForward(files.active) }.keyboardShortcut("]", modifiers: .command)
+            Button("Enclosing Folder") { files.goUp(files.active) }.keyboardShortcut(.upArrow, modifiers: .command)
+            Divider()
+        }
         ForEach(Array(SidebarPage.allCases.enumerated()), id: \.element) { index, page in
             Button(page.title) { model.page = page }
                 // The tenth is ⌘0. There are no digits after that.

@@ -32,7 +32,7 @@ public final class FileCopy: Sendable {
     /// `progress` gets the number of bytes that are done, including those from an earlier try.
     /// Canceling the task keeps the part for the next time; so does a lost connection.
     public func run(replacing: Bool, progress: @escaping @Sendable (UInt64) -> Void = { _ in }) async throws {
-        if source.id == target.id, let place = target as? any ObjectPlace {
+        if source.id == target.id, let place = target as? any CopyingPlace {
             guard from != to else { throw FileError.failed("A file can’t be copied onto itself.") }
             return try await place.copyInside(from: from, to: to, replacing: replacing)
         }
@@ -48,7 +48,8 @@ public final class FileCopy: Sendable {
 
     /// Removes what an unfinished copy left behind.
     public func discard() async {
-        guard let info = try? await source.entry(from, follow: true) else { return }
+        // rclone cleans up itself.
+        guard !(target is CloudPlace), let info = try? await source.entry(from, follow: true) else { return }
         if let target = target as? any ObjectPlace { return await target.discardUpload(to: to, tag: tag(info, "\n\(target.id)\n\(to)")) }
         for path in Set([to, (try? await target.resolved(to)) ?? to]) { try? await target.deleteFile(part(info, beside: path)) }
     }
@@ -57,6 +58,7 @@ public final class FileCopy: Sendable {
         let info = try await reader.entry()
         guard info.kind == .file else { throw FileError.failed("It isn’t a normal file.") }
         if let target = target as? any ObjectPlace { return try await send(reader, info, to: target, replacing, progress) }
+        if let target = target as? CloudPlace { return try await send(reader, info, to: target, replacing, progress) }
         let there = try await target.entry(to, follow: false)
         guard there == nil || replacing else { throw FileError.exists }
         // A link stays, and the file it leads to is replaced.
@@ -95,6 +97,18 @@ public final class FileCopy: Sendable {
             if !Self.canGoOn(after: error) { try? await target.deleteFile(part) }
             throw error
         }
+    }
+
+    /// rclone only takes files of this Mac, so others make a stop here.
+    private func send(_ reader: any FileReader, _ info: FileEntry, to target: CloudPlace, _ replacing: Bool, _ progress: @escaping @Sendable (UInt64) -> Void) async throws {
+        if source is LocalPlace { try await target.send(source.resolved(from), to: to, replacing: replacing, progress: progress) } else {
+            let stop = try TemporaryFile(), mac = LocalPlace(), writer = try await mac.writer(stop.path, .emptied)
+            try await pump(reader, writer, 0, info.size) { progress($0 / 2) }
+            try await check(reader, info)
+            if let modified = info.modified { try await mac.setModified(stop.path, modified) }
+            try await target.send(stop.path, to: to, replacing: replacing) { progress((info.size + $0) / 2) }
+        }
+        progress(info.size)
     }
 
     /// Into a place that puts the pieces together itself.

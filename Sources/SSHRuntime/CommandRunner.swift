@@ -4,6 +4,8 @@ public struct CommandResult: Sendable {
     public let status: Int32
     public let output: String
     public let errorOutput: String
+    /// The output of a program that doesn't write text.
+    public var data = Data()
 }
 
 public enum CommandError: Error, Equatable {
@@ -13,14 +15,15 @@ public enum CommandError: Error, Equatable {
 /// Runs a program with a list of arguments. Never through a shell.
 public enum CommandRunner {
     /// `keepsOutput: false` throws the program's output away unread, for programs that may print secrets.
+    /// `isText: false` puts the output in `data`. `errors` gets the error output while the program runs, and only its end is kept.
     /// `input` reaches the program through a pipe, never through a file. `environment` adds to the app's own.
-    public static func run(_ path: String, _ arguments: [String], timeout: Duration = .seconds(10), keepsOutput: Bool = true, input: Data? = nil, environment: [String: String] = [:], stopsWhenCanceled: Bool = false) async throws -> CommandResult {
+    public static func run(_ path: String, _ arguments: [String], timeout: Duration = .seconds(10), keepsOutput: Bool = true, isText: Bool = true, input: Data? = nil, environment: [String: String] = [:], stopsWhenCanceled: Bool = false, errors: (@Sendable (Data) -> Void)? = nil) async throws -> CommandResult {
         let stopper = Stopper()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 // A thread of its own, because it waits for the whole run and the shared ones are few.
                 Thread.detachNewThread {
-                    continuation.resume(with: Result { try runBlocking(path, arguments, timeout, keepsOutput, input, environment, stopper) })
+                    continuation.resume(with: Result { try runBlocking(path, arguments, timeout, keepsOutput, isText, input, environment, stopper, errors) })
                 }
             }
         } onCancel: { if stopsWhenCanceled { stopper.stop() } }
@@ -45,7 +48,7 @@ public enum CommandRunner {
         }
     }
 
-    private static func runBlocking(_ path: String, _ arguments: [String], _ timeout: Duration, _ keepsOutput: Bool, _ input: Data?, _ environment: [String: String], _ stopper: Stopper) throws -> CommandResult {
+    private static func runBlocking(_ path: String, _ arguments: [String], _ timeout: Duration, _ keepsOutput: Bool, _ isText: Bool, _ input: Data?, _ environment: [String: String], _ stopper: Stopper, _ listener: (@Sendable (Data) -> Void)?) throws -> CommandResult {
         let process = Process(), output = Pipe(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -74,7 +77,12 @@ public enum CommandRunner {
             let handle = pipe.fileHandleForReading
             group.enter()
             Thread.detachNewThread { [group] in
-                box.data = handle.readDataToEndOfFile()
+                if box === err, let listener {
+                    while case let part = handle.availableData, !part.isEmpty {
+                        listener(part)
+                        box.data = (box.data + part).suffix(16384)
+                    }
+                } else { box.data = handle.readDataToEndOfFile() }
                 group.leave()
             }
         }
@@ -85,7 +93,7 @@ public enum CommandRunner {
         }
         // A program it started may still hold the pipe open; don't wait for that one.
         _ = group.wait(timeout: .now() + 2)
-        return CommandResult(status: process.terminationStatus, output: String(decoding: out.data, as: UTF8.self),
-                             errorOutput: String(decoding: err.data, as: UTF8.self))
+        return CommandResult(status: process.terminationStatus, output: isText ? String(decoding: out.data, as: UTF8.self) : "",
+                             errorOutput: String(decoding: err.data, as: UTF8.self), data: isText ? Data() : out.data)
     }
 }

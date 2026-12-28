@@ -46,14 +46,14 @@ public enum FileSync {
         async let first = scan(from, source, leavingOut)
         async let second = targetEntry == nil ? Side() : scan(to, target, leavingOut)
         let (new, old) = try await (first, second)
-        return try plan(new, old, to, isMac: target is LocalPlace, deleting: deleting)
+        return try plan(new, old, to, for: target, deleting: deleting)
     }
 
-    private static func plan(_ new: Side, _ old: Side, _ to: String, isMac: Bool, deleting: Bool) throws -> Preview {
+    private static func plan(_ new: Side, _ old: Side, _ to: String, for target: any FilePlace, deleting: Bool) throws -> Preview {
         // An unplugged disk or a mistyped folder in a bucket looks like this.
         if deleting, new.entries.isEmpty, !old.entries.isEmpty { throw FileError.failed("The folder to copy from is empty, so this would delete everything in the other one. Turn off deleting, or delete it there yourself.") }
-        // The Mac's disk takes `Readme` and `README` for one file, so they have to be compared like that.
-        func key(_ path: String) -> String { isMac ? FileTree.macName(path) : path }
+        // Some places take `Readme` and `README` for one file, so they have to be compared like that.
+        func key(_ path: String) -> String { target.ignoresCase ? FileTree.macName(path) : path }
         var there: [String: String] = [:]
         for path in old.entries.keys { there[key(path)] = path }
         let blocked = Set((new.blocked.union(old.blocked)).map(key))
@@ -78,7 +78,7 @@ public enum FileSync {
             if clashes.contains(where: { path.hasPrefix($0 + "/") }) { continue }
             guard seen.insert(key(path)).inserted else {
                 clashes.insert(path)
-                result.skipped.append((path, "This Mac can’t tell its name from another one in the folder."))
+                result.skipped.append((path, FileTree.sameName(in: target)))
                 continue
             }
             let known = there[key(path)].flatMap { old.entries[$0] }, goal = FilePath.join(to, place(path))
@@ -89,7 +89,8 @@ public enum FileSync {
                 if known == nil { result.folders.append(goal) }
             } else if let known {
                 let isNewer = if let mine = entry.modified, let its = known.modified { mine > its.addingTimeInterval(1) } else { false }
-                if known.size == entry.size, !isNewer { result.same += 1; continue }
+                // Nobody knows the size of a Google document before it is copied.
+                if known.size == entry.size || entry.isExport || known.isExport, !isNewer { result.same += 1; continue }
                 result.items.append(Item(action: .change, path: path, isFolder: false, size: entry.size, sourceDate: entry.modified, targetDate: known.modified, target: goal))
             } else {
                 result.items.append(Item(action: .add, path: path, isFolder: false, size: entry.size, sourceDate: entry.modified, targetDate: nil, target: goal))
@@ -109,7 +110,7 @@ public enum FileSync {
         for (path, entry) in extra.sorted(by: { $0.key < $1.key }) {
             if entry.kind == .folder, kept.contains(key(path)) { continue }
             // The Trash gets a folder as it was, not all its files side by side.
-            if isMac {
+            if target is LocalPlace {
                 if let last = whole.last, path.hasPrefix(last + "/") { continue }
                 if entry.kind == .folder { whole.append(path) }
             }

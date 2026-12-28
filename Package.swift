@@ -15,7 +15,7 @@ let package = Package(
         .target(name: "SSHRuntime", dependencies: ["SSHConfigKit"]),
         // The encrypted key vault, its sync, and handing keys to ssh-agent.
         .target(name: "SSHVault", dependencies: ["SSHRuntime"]),
-        // Lists and copies files on this Mac and on servers, over SFTP.
+        // Lists and copies files on this Mac, on servers, in buckets and in cloud drives.
         .target(name: "RemoteFiles", dependencies: ["SSHRuntime"]),
         // Code and commands as Markdown files. No UI code.
         .target(name: "Snippets", dependencies: ["TextFolders"]),

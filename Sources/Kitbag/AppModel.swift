@@ -252,8 +252,11 @@ final class AppModel {
             case .mac: files.mac
             case .server(let alias): try await openFiles(on: alias)
             case .bucket(let bucket): try openBucket(bucket, cleansUp: true)
+            case .drive(let drive):
+                if let rclone { CloudPlace(drive, tool: rclone) } else { throw FileError.failed("Google Drive and Dropbox need the rclone command. Install it with: brew install rclone") }
             }
         }
+        files.findDrives = { [weak self] in try await self?.rclone?.drives() ?? [] }
         vault.onLock.append { [weak self] in self?.files.closeBuckets() }
         agents.savedHosts = { [weak self] in Set(self?.loaded?.config.aliases ?? []) }
         agents.findTarget = { [weak self] in
@@ -761,6 +764,9 @@ final class AppModel {
 
     /// The hosts that ssh knows, for the menus of the Files page.
     var fileHosts: [String] { inventory?.hosts.filter { !$0.isDisabled }.map(\.alias) ?? [] }
+
+    /// `nil` if it isn't installed.
+    var rclone: Rclone? { Rclone.program.map { Rclone(program: $0) } }
 
     /// The key stays in memory for as long as the Files page uses the bucket.
     func openBucket(_ bucket: Bucket, keys: S3Keys? = nil, cleansUp: Bool = false) throws -> S3Place {

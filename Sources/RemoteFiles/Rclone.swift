@@ -1,0 +1,171 @@
+import Foundation
+import SSHRuntime
+
+/// A Google Drive or Dropbox that is set up in the user's `rclone`.
+public struct CloudDrive: Sendable, Hashable, Identifiable {
+    /// By the names that `rclone` has for them.
+    public enum Kind: String, Sendable, CaseIterable {
+        case google = "drive", dropbox
+        public var title: String { switch self { case .google: "Google Drive"; case .dropbox: "Dropbox" } }
+    }
+
+    public let name: String, kind: Kind
+    public var id: String { name }
+    public init(name: String, kind: Kind) { (self.name, self.kind) = (name, kind) }
+}
+
+/// Runs the user's `rclone` command. It signs in, and keeps the sign-in in its own settings.
+public struct Rclone: Sendable {
+    public static var program: String? {
+        #if DEBUG
+        if let other = ProcessInfo.processInfo.environment["KITBAG_RCLONE"] { return other }
+        #endif
+        return ["/opt/homebrew/bin/rclone", "/usr/local/bin/rclone"].first(where: FileManager.default.isExecutableFile)
+    }
+
+    private let program: String
+    private let environment: [String: String]
+    /// The services slow down those who ask too much at once.
+    private let slots = Slots(4)
+
+    public init(program: String, environment: [String: String] = [:]) {
+        self.program = program
+        // Nobody can answer a question here. And what is deleted has to end up in Google's trash, as the window says.
+        self.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "RCLONE_ASK_PASSWORD": "false", "RCLONE_DRIVE_USE_TRASH": "true"].merging(environment) { $1 }
+    }
+
+    // MARK: Drives
+
+    public func drives() async throws -> [CloudDrive] {
+        struct Remote: Decodable { let name: String, type: String }
+        let remotes = try await JSONDecoder().decode([Remote].self, from: run(["listremotes", "--json"]))
+        return remotes.compactMap { remote in CloudDrive.Kind(rawValue: remote.type).map { CloudDrive(name: remote.name, kind: $0) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// What `rclone` takes for a name.
+    public static func isValidName(_ name: String) -> Bool { name.wholeMatch(of: #/[\p{L}\p{N}_.+@][\p{L}\p{N}_.+@ -]*/#) != nil && !name.hasSuffix(" ") }
+
+    /// Opens the browser and waits until the user has signed in. Leaves nothing behind if they don't.
+    public func add(_ drive: CloudDrive, clientID: String = "", clientSecret: String = "") async throws {
+        guard Self.isValidName(drive.name) else { throw FileError.badName(drive.name) }
+        // rclone would write over a drive of any kind.
+        struct Remote: Decodable { let name: String }
+        let there = try await JSONDecoder().decode([Remote].self, from: run(["listremotes", "--json"]))
+        guard !there.contains(where: { $0.name == drive.name }) else { throw FileError.failed("rclone already has something with the name “\(drive.name)”.") }
+        var options = drive.kind == .google ? ["scope=drive"] : []
+        if !clientID.isEmpty { options += ["client_id=\(clientID)", "client_secret=\(clientSecret)"] }
+        do { try await signIn(["config", "create", drive.name, drive.kind.rawValue] + options + ["--no-output"]) } catch {
+            // In a task of its own, because this one may be canceled.
+            await Task { _ = try? await run(["config", "delete", drive.name]) }.value
+            throw error
+        }
+    }
+
+    /// With the client ID that the drive has already.
+    public func signInAgain(_ drive: CloudDrive) async throws { try await signIn(["config", "reconnect", "\(drive.name):", "--auto-confirm"]) }
+
+    private func signIn(_ words: [String]) async throws {
+        // Its output could have the sign-in in it.
+        let result = try await CommandRunner.run(program, words, timeout: .seconds(600), keepsOutput: false, environment: environment, stopsWhenCanceled: true)
+        try Task.checkCancellation()
+        guard result.status == 0 else { throw Self.problem(result.errorOutput, result.status) }
+    }
+
+    // MARK: Running
+
+    /// `tries` is how often one request is sent before giving up. Without a network, each takes about five seconds.
+    @discardableResult
+    func run(_ words: [String], timeout: Duration = .seconds(120), tries: Int = 3) async throws -> Data {
+        let result = try await start(words + ["--retries", "1", "--low-level-retries", "\(tries)"], timeout: timeout)
+        guard result.status == 0 else { throw Self.problem(result.errorOutput, result.status) }
+        return result.data
+    }
+
+    private func start(_ words: [String], timeout: Duration, errors: (@Sendable (Data) -> Void)? = nil) async throws -> CommandResult {
+        await slots.take()
+        do {
+            try Task.checkCancellation()
+            let result = try await CommandRunner.run(program, words, timeout: timeout, isText: false, environment: environment, stopsWhenCanceled: true, errors: errors)
+            await slots.give()
+            try Task.checkCancellation()
+            return result
+        } catch {
+            await slots.give()
+            if case CommandError.timedOut = error { throw FileError.disconnected("The cloud drive didn’t answer in time.") }
+            throw error
+        }
+    }
+
+    /// What a copy says while it runs. Files are named by their path below the folder.
+    enum Event: Sendable {
+        case bytes(String, UInt64)
+        case done(String)
+        case failed(String, FileError)
+    }
+
+    /// Copies, and returns when the program ended. `event` is called in order, from another thread.
+    func copy(_ words: [String], event: @escaping @Sendable (Event) -> Void) async throws {
+        let log = Log(event)
+        let result = try await start(words + ["--copy-links", "--no-update-dir-modtime", "--use-json-log", "--log-level", "INFO", "--stats", "500ms"], timeout: .seconds(7 * 86400)) { log.take($0) }
+        guard result.status == 0 else { throw Self.problem(log.last, result.status) }
+    }
+
+    private final class Log: @unchecked Sendable {
+        private struct Line: Decodable {
+            struct Stats: Decodable { let transferring: [Transfer]? }
+            struct Transfer: Decodable { let name: String?, bytes: Int64? }
+            let level: String?, msg: String?, object: String?, stats: Stats?
+        }
+        private let lock = NSLock()
+        private let event: @Sendable (Event) -> Void
+        private var rest = Data(), said = ""
+        init(_ event: @escaping @Sendable (Event) -> Void) { self.event = event }
+
+        /// The last thing that went wrong.
+        var last: String { lock.withLock { said } }
+
+        /// Comes in pieces that end anywhere.
+        func take(_ data: Data) {
+            rest += data
+            while let end = rest.firstIndex(of: 10) {
+                let text = rest[rest.startIndex..<end]
+                rest = Data(rest[rest.index(after: end)...])
+                guard let line = try? JSONDecoder().decode(Line.self, from: text) else { lock.withLock { said = String(decoding: text, as: UTF8.self) }; continue }
+                for file in line.stats?.transferring ?? [] { if let name = file.name { event(.bytes(name, UInt64(max(0, file.bytes ?? 0)))) } }
+                guard line.stats == nil, let message = line.msg else { continue }
+                if ["error", "critical", "notice"].contains(line.level) {
+                    lock.withLock { said = message }
+                    if line.level == "error", let name = line.object { event(.failed(name, Rclone.problem(message, 1))) }
+                } else if let name = line.object, message.contains("Copied (") { event(.done(name)) }
+            }
+        }
+    }
+
+    // MARK: Problems
+
+    static func problem(_ text: String, _ status: Int32) -> FileError {
+        func has(_ parts: String...) -> Bool { parts.contains { text.localizedCaseInsensitiveContains($0) } }
+        if has("unable to decrypt configuration") { return .failed("rclone’s settings are protected with a password. Kitbag can’t open them.") }
+        if has("didn't find section in config file") { return .failed("rclone no longer has this drive in its settings.") }
+        if has("access_denied") { return .failed("The access wasn’t allowed in the browser.") }
+        if has("address already in use") { return .failed("Another sign-in of rclone is still waiting. Finish or cancel that one first.") }
+        // The reason is somewhere in the middle.
+        if let match = text.firstMatch(of: #/Auth Error[\s\S]*?Description: (.+)/#) { return .failed(Secrets.removed(from: String(match.1))) }
+        if has("empty token found", "invalid_grant", "expired_access_token", "invalid_access_token", "token expired and there's no refresh token") { return .failed("The sign-in has ended. Sign in again.") }
+        if has("source file is being updated") { return .changedMeanwhile }
+        if has("can't update google document type") { return .failed("A Google document has this name, and a file can’t replace it.") }
+        if has("storageQuotaExceeded", "insufficient_space") { return .failed("The drive is full.") }
+        if has("RateLimitExceeded", "too_many_requests", "too_many_write_operations") { return .disconnected("The service wants fewer requests for now. Try again in a few minutes.") }
+        if has("insufficientFilePermissions", "no_write_permission", "permission denied") { return .denied }
+        if status == 3 || status == 4 || has("object not found", "directory not found") { return .notFound }
+
+        var line = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty } ?? "rclone stopped with code \(status)."
+        // “2026/12/28 19:03:40 NOTICE: Failed to purge with 4 errors: last error was: What went wrong”
+        for start in [#/^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d [A-Z]+ *: /#, #/^Failed to create file system for ".*?": /#, #/^Failed to \w+(?: with \d+ errors)?: (?:last error was: )?/#] { line = line.replacing(start, with: "", maxReplacements: 1) }
+        let reason = Secrets.removed(from: line)
+        // 5 is for errors that may pass.
+        if status == 5 || has("dial tcp", "no such host", "connection refused", "connection reset", "i/o timeout", "TLS handshake", "network is", "unexpected EOF") { return .disconnected("The drive can’t be reached: \(reason)") }
+        return .failed(reason)
+    }
+}

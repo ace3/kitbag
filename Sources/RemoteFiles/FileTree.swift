@@ -24,11 +24,11 @@ public enum FileTree {
         var plan = Plan()
         guard var entry = try await source.entry(from, follow: false) else { throw FileError.notFound }
         if entry.kind == .link { entry.leadsToFolder = try await source.entry(from, follow: true)?.kind == .folder }
-        try await add(entry, from, source, to, isMac: target is LocalPlace, &plan)
+        try await add(entry, from, source, to, for: target, &plan)
         return plan
     }
 
-    private static func add(_ entry: FileEntry, _ from: String, _ source: any FilePlace, _ to: String, isMac: Bool, _ plan: inout Plan) async throws {
+    private static func add(_ entry: FileEntry, _ from: String, _ source: any FilePlace, _ to: String, for target: any FilePlace, _ plan: inout Plan) async throws {
         try Task.checkCancellation()
         switch entry.kind {
         case _ where entry.isUnreadable: plan.skipped.append((from, "Its name isn’t readable text."))
@@ -45,7 +45,7 @@ public enum FileTree {
                 var names: Set<String> = []
                 // Sorted, so parents come first.
                 for (path, entry) in all.entries.sorted(by: { $0.key < $1.key }) {
-                    if isMac, !names.insert(Self.macName(path)).inserted { plan.skipped.append((FilePath.join(from, path), "This Mac can’t tell its name from another one in the folder.")) } else if entry.kind == .folder {
+                    if target.ignoresCase, !names.insert(Self.macName(path)).inserted { plan.skipped.append((FilePath.join(from, path), Self.sameName(in: target))) } else if entry.kind == .folder {
                         plan.folders.append(FilePath.join(to, path))
                     } else { plan.files.append(File(from: FilePath.join(from, path), to: FilePath.join(to, path), size: entry.size)) }
                 }
@@ -57,14 +57,16 @@ public enum FileTree {
             for entry in entries.sorted(by: { $0.name < $1.name }) {
                 let path = FilePath.join(from, entry.name)
                 // A Mac usually takes `Readme` and `README` for the same file.
-                if isMac, !names.insert(Self.macName(entry.name)).inserted {
-                    plan.skipped.append((path, "This Mac can’t tell its name from another one in the folder."))
+                if target.ignoresCase, !names.insert(Self.macName(entry.name)).inserted {
+                    plan.skipped.append((path, Self.sameName(in: target)))
                     continue
                 }
-                try await add(entry, path, source, FilePath.join(to, entry.name), isMac: isMac, &plan)
+                try await add(entry, path, source, FilePath.join(to, entry.name), for: target, &plan)
             }
         }
     }
+
+    static func sameName(in target: any FilePlace) -> String { "\(target is LocalPlace ? "This Mac" : "Dropbox") can’t tell its name from another one in the folder." }
 
     /// A Mac's disk usually ignores case.
     static func macName(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
@@ -72,6 +74,7 @@ public enum FileTree {
     /// Makes the folders that aren't there yet. A bucket has none: they come with the files in them.
     public static func makeFolders(_ folders: [String], in place: any FilePlace) async throws {
         if place is any ObjectPlace { return }
+        if let place = place as? CloudPlace { return try await place.makeFolders(folders) }
         for folder in folders {
             guard let there = try await place.entry(folder, follow: true) else { try await place.makeFolder(folder); continue }
             guard there.kind == .folder else { throw FileError.exists }

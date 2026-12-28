@@ -108,6 +108,12 @@ It runs the same `ssh` with the same config, so routes, keys and questions such 
 
 **Tabs on this Mac.** Click **+** above the terminal, or press ⌥⌘T, for a tab with your own shell. It starts in the folder of the open tab if that one is on this Mac too. ⌘T opens another tab like the one you see. The tab shows its folder and the program that runs in it, and closing asks first only while one does. When a program there wants to reach something that macOS protects, such as your Documents folder, macOS asks for Kitbag.
 
+![A tab split into three panes](images/terminal.png)
+
+**Split a tab.** Press ⌘D for a pane on the right or ⇧⌘D for one below, or use the buttons above the terminal. On this Mac, the new pane starts in the same folder. Next to a server, it opens a second connection to that server. Click a pane to type in it, or go there with ⌃⌘ and an arrow key. Drag the line between two panes to change their size, and double-click it to make them equal. ⌘W closes only the pane you are in; the **✕** on the tab closes all of them. Either way, the app asks first if something is still running.
+
+**A terminal over any app.** Under **Settings › Terminal › Terminal window over any app**, click the shortcut field and press the keys you want. From then on, they bring a terminal down from the top of the screen, whichever app you are in, and hide it again. What runs in it goes on while it's hidden. It has its own tabs and panes, and the same keys work in it. Drag its lower edge to change its height. It also hides when you go to another window, unless you turn that off. While a shortcut is set, Kitbag stays in the menu bar after you close its main window.
+
 **Snippets.** Click **Snippets** above the terminal, or press ⇧⌘K, to put a saved command at the prompt. See [snippets](#keep-commands-and-code-as-snippets).
 
 **Keep a session with tmux or screen.** In the host's settings, set **Keep the session in** to `tmux` or `screen` and give the session a name. Connecting then joins that session, or starts it. If the connection drops, click **Reconnect** and go on where you were. The program has to be installed on the server. This is a setting of Kitbag, not part of your SSH config.
@@ -122,6 +128,7 @@ Choose **Browse Files** in a host's **…** menu, or press ⇧⌘B. The **Files*
 
 ![This Mac and a server side by side](images/files.png)
 
+- **Move around:** double-click a folder to open it, and **..** at the top of the list to leave it. The arrows next to the path go back, forward and up; so do ⌘[, ⌘] and ⌘↑. You can also click the path and type another one.
 - **Copy:** select files or folders and click the arrow above them, or drag them to the other side. Files from the Finder can be dropped here too. Dragging from a server to the Finder doesn't work; drag to the Mac side instead.
 - **If a file is already there,** the app asks whether to replace it, skip it or cancel. Nothing is replaced before you answer.
 - **Transfers** appear at the bottom. You can pause and resume them. If the connection breaks, click the arrow in its row; the copy goes on from where it stopped. A file gets its real name only once it is complete. Until then it is called something like `.photo.jpg.kitbag-1a2b3c4d5e6f7a8b`.
@@ -144,7 +151,8 @@ You need the `aws` command (`brew install awscli`). It works with Amazon S3 and 
    - **AWS Profile:** one that `aws configure` or `aws configure sso` made. Kitbag never sees its credentials.
    - **Access Key:** the key goes into the vault, as a secret under `s3/`. The vault has to be unlocked to open the bucket.
 3. Enter the bucket, or leave it empty to see all buckets of the account. For a service other than Amazon's, enter its address (`https://…`) and the region it asks for.
-4. Click **Add**. The app tries it first and tells you if something is wrong.
+4. Click **Test** to see whether it works. This only signs in and looks; nothing is saved or changed. A key you have just typed can be tested before the vault is unlocked.
+5. Click **Add**. If you didn't test it, the app tries it now and tells you if something is wrong.
 
 Copying, pausing, editing and deleting work as on a server. A few things are different in a bucket:
 
@@ -453,7 +461,7 @@ This protects the file if someone copies it or gets into your Dropbox or bucket.
 Press ⌘, to open them.
 
 - **Read-only folders** (General): for config files that a script or another tool writes. Their hosts are shown but locked until you unlock them.
-- **Terminal:** where **Connect** opens, and the font, Option key and clipboard of the built-in terminal.
+- **Terminal:** where **Connect** opens, the shortcut for the terminal window over any app, and the font, Option key and clipboard of the built-in terminal.
 - **Calculator:** the shortcut that opens the calculator window over any app.
 - **Commands:** the `Match exec` commands you have allowed.
 - **Appearance:** light or dark, accent color, and window style.
@@ -468,7 +476,8 @@ Press ⌘, to open them.
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘O, ⇧⌘O | Connect, open in Kitbag |
 | ⇧⌘C | Copy the ssh command. In the calculator: copy the answer |
-| ⌘D | Duplicate the host |
+| ⌘D | Duplicate the host. In the terminal: split to the right |
+| ⇧⌘D | In the terminal: split downward |
 | ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
 | ⌘0 | Passwords |
 | ⌥⌘F | Files |
@@ -478,9 +487,12 @@ Press ⌘, to open them.
 | ⇧⌘B | Browse the files of the selected host |
 | ⌥⌘T | New terminal tab on this Mac |
 | ⌘T | New tab like the open one, or on this Mac if none is open |
-| ⌘W | In the terminal: close tab |
+| ⌘W | In the terminal: close the pane, or the tab if it has only one |
 | ⇧⌘K | In the terminal: insert a snippet |
 | ⇧⌘[, ⇧⌘] | In the terminal: previous or next tab |
+| ⌘[, ⌘] | In the terminal: previous or next pane. In Files: back or forward |
+| ⌃⌘←, ⌃⌘→, ⌃⌘↑, ⌃⌘↓ | In the terminal: go to the pane on that side |
+| ⌘↑ | In Files: enclosing folder |
 | ⌘F, ⌘+, ⌘- | In the terminal: find, bigger or smaller text |
 | ⌥⌘1, ⌥⌘2, … | Go to a group |
 | ⌥⌘←, ⌥⌘→ | Previous or next group |

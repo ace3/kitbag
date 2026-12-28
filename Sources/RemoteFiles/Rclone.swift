@@ -27,9 +27,11 @@ public struct Rclone: Sendable {
     private let environment: [String: String]
     /// The services slow down those who ask too much at once.
     private let slots = Slots(4)
+    /// How long to wait each time a service refuses a request because it gets too many.
+    private let waits: [Duration]
 
-    public init(program: String, environment: [String: String] = [:]) {
-        self.program = program
+    public init(program: String, environment: [String: String] = [:], waits: [Duration] = [.seconds(2), .seconds(4), .seconds(8), .seconds(15)]) {
+        (self.program, self.waits) = (program, waits)
         // Nobody can answer a question here. And what is deleted has to end up in Google's trash, as the window says.
         self.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "RCLONE_ASK_PASSWORD": "false", "RCLONE_DRIVE_USE_TRASH": "true"].merging(environment) { $1 }
     }
@@ -48,11 +50,8 @@ public struct Rclone: Sendable {
 
     /// Opens the browser and waits until the user has signed in. Leaves nothing behind if they don't.
     public func add(_ drive: CloudDrive, clientID: String = "", clientSecret: String = "") async throws {
-        guard Self.isValidName(drive.name) else { throw FileError.badName(drive.name) }
         // rclone would write over a drive of any kind.
-        struct Remote: Decodable { let name: String }
-        let there = try await JSONDecoder().decode([Remote].self, from: run(["listremotes", "--json"]))
-        guard !there.contains(where: { $0.name == drive.name }) else { throw FileError.failed("rclone already has something with the name “\(drive.name)”.") }
+        try await checkFree(drive.name)
         var options = drive.kind == .google ? ["scope=drive"] : []
         if !clientID.isEmpty { options += ["client_id=\(clientID)", "client_secret=\(clientSecret)"] }
         do { try await signIn(["config", "create", drive.name, drive.kind.rawValue] + options + ["--no-output"]) } catch {
@@ -64,6 +63,65 @@ public struct Rclone: Sendable {
 
     /// With the client ID that the drive has already.
     public func signInAgain(_ drive: CloudDrive) async throws { try await signIn(["config", "reconnect", "\(drive.name):", "--auto-confirm"]) }
+
+    /// Everything in rclone's settings, also what Kitbag doesn't show.
+    private func names() async throws -> [String] {
+        struct Remote: Decodable { let name: String }
+        return try await JSONDecoder().decode([Remote].self, from: run(["listremotes", "--json"])).map(\.name)
+    }
+
+    private func checkFree(_ name: String) async throws {
+        guard Self.isValidName(name) else { throw FileError.badName(name) }
+        guard try await !names().contains(name) else { throw FileError.failed("rclone already has something with the name “\(name)”.") }
+    }
+
+    // MARK: Changing a drive
+
+    /// Whether requests are made with a client ID of the user's own. rclone hides the ID itself in this answer, and the sign-in.
+    public func hasOwnID(_ drive: CloudDrive) async throws -> Bool {
+        String(decoding: try await run(["config", "redacted", drive.name]), as: UTF8.self).split(separator: "\n").contains { $0.wholeMatch(of: #/client_id = .*\S.*/#) != nil }
+    }
+
+    public func rename(_ drive: CloudDrive, to name: String) async throws {
+        try await checkFree(name)
+        try await askMenu("r", drive.name, name)
+        let now = try await names()
+        guard now.contains(name), !now.contains(drive.name) else { throw FileError.failed("rclone didn’t change the name.") }
+    }
+
+    /// Only takes it out of rclone's settings. The files stay.
+    public func remove(_ drive: CloudDrive) async throws {
+        try await run(["config", "delete", drive.name])
+        guard try await !names().contains(drive.name) else { throw FileError.failed("rclone didn’t remove the drive.") }
+    }
+
+    /// Needs a new sign-in, because the old one belongs to the old ID. Until that worked, the drive stays as it is.
+    public func use(clientID: String, clientSecret: String, for drive: CloudDrive) async throws {
+        let taken = try await names()
+        guard let name = (1...99).lazy.map({ "\(drive.name) new\($0 == 1 ? "" : " \($0)")" }).first(where: { !taken.contains($0) }) else { throw FileError.exists }
+        let copy = CloudDrive(name: name, kind: drive.kind)
+        do {
+            try await askMenu("c", drive.name, name)
+            guard try await names().contains(name) else { throw FileError.failed("rclone couldn’t copy its settings for the drive.") }
+            try await signIn(["config", "update", name, "client_id=\(clientID)", "client_secret=\(clientSecret)", "--no-output"])
+        } catch {
+            await Task { _ = try? await run(["config", "delete", name]) }.value
+            throw error
+        }
+        // From here on it has to be finished, even if the window is closed.
+        try await Task {
+            try await remove(drive)
+            try await rename(copy, to: drive.name)
+        }.value
+    }
+
+    /// Renaming and copying are only in rclone's menu. This way the sign-in never leaves rclone.
+    private func askMenu(_ letter: String, _ name: String, _ new: String) async throws {
+        // The menu takes a number for the position in its list.
+        guard Int(name) == nil else { throw FileError.failed("rclone can’t change a drive whose name is a number. Use: rclone config") }
+        // Nothing may follow. If the new name is refused, rclone would take the next line for it. So it ends with an error either way.
+        _ = try await CommandRunner.run(program, ["config"], timeout: .seconds(30), keepsOutput: false, input: Data("\(letter)\n\(name)\n\(new)\n".utf8), environment: environment)
+    }
 
     private func signIn(_ words: [String]) async throws {
         // Its output could have the sign-in in it.
@@ -77,10 +135,18 @@ public struct Rclone: Sendable {
     /// `tries` is how often one request is sent before giving up. Without a network, each takes about five seconds.
     @discardableResult
     func run(_ words: [String], timeout: Duration = .seconds(120), tries: Int = 3) async throws -> Data {
-        let result = try await start(words + ["--retries", "1", "--low-level-retries", "\(tries)"], timeout: timeout)
-        guard result.status == 0 else { throw Self.problem(result.errorOutput, result.status) }
-        return result.data
+        // With ten tries, rclone waits long enough itself.
+        var waits = tries < 10 ? waits[...] : []
+        while true {
+            let result = try await start(words + ["--retries", "1", "--low-level-retries", "\(tries)"], timeout: timeout)
+            if result.status == 0 { return result.data }
+            guard Self.wantsFewer(result.errorOutput), let wait = waits.popFirst() else { throw Self.problem(result.errorOutput, result.status) }
+            try await Task.sleep(for: wait)
+        }
     }
+
+    /// Nothing was done then, so it can be asked for again.
+    private static func wantsFewer(_ text: String) -> Bool { ["RateLimitExceeded", "too_many_requests", "too_many_write_operations"].contains { text.localizedCaseInsensitiveContains($0) } }
 
     private func start(_ words: [String], timeout: Duration, errors: (@Sendable (Data) -> Void)? = nil) async throws -> CommandResult {
         await slots.take()
@@ -156,7 +222,8 @@ public struct Rclone: Sendable {
         if has("source file is being updated") { return .changedMeanwhile }
         if has("can't update google document type") { return .failed("A Google document has this name, and a file can’t replace it.") }
         if has("storageQuotaExceeded", "insufficient_space") { return .failed("The drive is full.") }
-        if has("RateLimitExceeded", "too_many_requests", "too_many_write_operations") { return .disconnected("The service wants fewer requests for now. Try again in a few minutes.") }
+        if has("RateLimitExceeded") { return .disconnected("Google refuses requests for now, because it gets too many. Try again in a few minutes.\n\nThis mostly happens with the client ID that rclone shares with everybody. Give the drive one of your own on the Connections page.") }
+        if wantsFewer(text) { return .disconnected("The service wants fewer requests for now. Try again in a few minutes.") }
         if has("insufficientFilePermissions", "no_write_permission", "permission denied") { return .denied }
         if status == 3 || status == 4 || has("object not found", "directory not found") { return .notFound }
 

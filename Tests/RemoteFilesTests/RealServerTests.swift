@@ -5,12 +5,26 @@ import Testing
 
 /// Copies a small file to hosts of your own and back, in a new folder that is deleted again.
 /// Run with `KITBAG_REAL_FILES=server,vm swift test --filter RealServers`.
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["KITBAG_REAL_FILES"] != nil)) struct RealServers {
+@Suite(.serialized, .enabled(if: ["KITBAG_REAL_FILES", "KITBAG_REAL_GCLOUD"].contains { ProcessInfo.processInfo.environment[$0] != nil })) struct RealServers {
     static let names = (ProcessInfo.processInfo.environment["KITBAG_REAL_FILES"] ?? "").split(separator: ",").map(String.init)
 
-    @Test(arguments: names) func thereAndBack(_ name: String) async throws {
+    @Test(arguments: names) func thereAndBack(_ name: String) async throws { try await copy(name, configPath: nil) }
+
+    /// The same with a Google Cloud machine, given as `project/machine`. Signs in with gcloud first, as the app does.
+    @Test(.enabled(if: machine.count == 2)) func googleCloud() async throws {
+        let cloud = try #require(GoogleCloud.find(home: NSHomeDirectory())), project = Self.machine[0]
+        let machine = try #require(try await cloud.machines(in: project).first { $0.name == Self.machine[1] })
+        try await cloud.setUp(machine, project: project)
+        let options = try await cloud.options(for: machine, project: project), folder = try Folder()
+        try folder.write(Data("Host vm\n\(options.map { "  \($0) \($1)\n" }.joined())".utf8), "config")
+        print("vm: \(options.map(\.0))")
+        try await copy("vm", configPath: folder["config"])
+    }
+    static let machine = (ProcessInfo.processInfo.environment["KITBAG_REAL_GCLOUD"] ?? "").split(separator: "/").map(String.init)
+
+    private func copy(_ name: String, configPath: String?) async throws {
         let clock = ContinuousClock(), folder = try Folder(), mac = LocalPlace()
-        let target = try await RemoteTarget.find(name, configPath: nil, home: NSHomeDirectory())
+        let target = try await RemoteTarget.find(name, configPath: configPath, home: NSHomeDirectory())
         var start = clock.now
         let place = try await SFTPPlace.connect(name, target.sftpArguments())
         defer { place.disconnect() }

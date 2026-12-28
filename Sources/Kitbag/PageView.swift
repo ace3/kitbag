@@ -29,6 +29,8 @@ struct PageView: View {
                         .glassButton(circle: true)
                         .help("New host (⌘N)")
                     Menu {
+                        Button("New Host From Google Cloud…") { model.sheet = .googleCloud }
+                        Divider()
                         GroupActions(model: model, group: model.currentSpace?.groupID)
                     } label: { Label("Group", systemImage: "ellipsis").labelStyle(.iconOnly) }
                         .glassMenu(circle: true)

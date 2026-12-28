@@ -198,6 +198,7 @@ private struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Host…") { model.finishEditing(); model.page = .hosts; model.sheet = .newHost }
                 .keyboardShortcut("n", modifiers: .command)
+            Button("New Host From Google Cloud…") { model.finishEditing(); model.page = .hosts; model.sheet = .googleCloud }
             Button("New Group…") { model.promptForGroup(in: nil) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
         }

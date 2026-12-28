@@ -120,7 +120,7 @@ struct NamePrompt: Identifiable {
 }
 
 enum Sheet: String, Identifiable {
-    case newHost, review, backups
+    case newHost, googleCloud, review, backups
     var id: Self { self }
 }
 

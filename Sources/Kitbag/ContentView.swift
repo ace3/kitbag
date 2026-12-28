@@ -89,6 +89,7 @@ struct ContentView: View {
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .newHost: NewHostSheet(model: model)
+            case .googleCloud: GoogleCloudSheet(model: model)
             case .review: ReviewSheet(model: model)
             case .backups: BackupsSheet(model: model)
             }

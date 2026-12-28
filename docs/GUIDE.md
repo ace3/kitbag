@@ -12,6 +12,7 @@
 - [Sync two folders](#sync-two-folders)
 - [Keep commands and code as snippets](#keep-commands-and-code-as-snippets)
 - [Calculate](#calculate)
+- [See what fills your disk](#see-what-fills-your-disk)
 - [Add a Google Cloud machine](#add-a-google-cloud-machine)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
@@ -238,6 +239,30 @@ The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click a
 
 AI agents can't use this page.
 
+## See what fills your disk
+
+On the **Disk Usage** page (⌥⌘U), click **Scan** next to a disk or your home folder, or choose any other folder. Kitbag reads the names and sizes of files, never what is in them.
+
+![A home folder as rings and as a list](images/disk-usage.png)
+
+- **The rings:** the open folder is in the middle. The first ring is what it holds, the next ring is what those folders hold, and so on. Click a part to go into it, and the middle to go back up.
+- **The list** has the same items, the largest first. The eight largest have a color, and the rest are gray. Files under 65 KB are counted together.
+- **…** shows an item in the Finder, copies its path, opens a terminal there, or moves it to the Trash.
+
+**Free up space.** Moving something to the Trash asks first and shows its size. The space is free once you empty the Trash in the Finder. Kitbag doesn't offer to delete folders that macOS, your apps or your account need, such as `Library` or `Documents` themselves, but you can delete things inside most of them. It doesn't judge whether your apps still need a file.
+
+**When macOS asks for access.** The first scan may ask about your Documents, Desktop and other folders. What you don't allow is left out, and the page says how many folders couldn't be read. To see everything, turn on Kitbag in **System Settings › Privacy & Security › Full Disk Access**, then scan again. You may have to do that again after an update, because the app isn't signed with an Apple certificate.
+
+**How it counts:**
+
+- Sizes are the space really taken on the disk, so they can differ from the size the Finder shows.
+- A file with several names (hard links) counts once. Copies that share their space on the disk (APFS clones) each count in full.
+- Files that are only in iCloud take no space and aren't downloaded.
+- **macOS and hidden space** is what the disk reports as used but no file explains: macOS itself, virtual memory, snapshots, and what couldn't be read.
+- Other disks inside a folder are left out.
+
+AI agents can't use this page.
+
 ## Add a Google Cloud machine
 
 You need Google's [gcloud](https://cloud.google.com/sdk/docs/install), signed in with `gcloud auth login`.
@@ -449,6 +474,7 @@ Press ⌘, to open them.
 | ⌥⌘F | Files |
 | ⌥⌘S | Snippets |
 | ⌥⌘C | Calculator |
+| ⌥⌘U | Disk Usage |
 | ⇧⌘B | Browse the files of the selected host |
 | ⌥⌘T | New terminal tab on this Mac |
 | ⌘T | New tab like the open one, or on this Mac if none is open |

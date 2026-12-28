@@ -17,6 +17,8 @@ let package = Package(
         .target(name: "SSHVault", dependencies: ["SSHRuntime"]),
         // Lists and copies files on this Mac and on servers, over SFTP.
         .target(name: "RemoteFiles", dependencies: ["SSHRuntime"]),
+        // Code and commands as Markdown files. No UI code.
+        .target(name: "Snippets"),
         // What AI agents can ask for, over MCP, and the rules for answering.
         .target(name: "AgentAccess", dependencies: ["SSHRuntime", "SSHVault"]),
         // Fills logins in Chrome.
@@ -27,13 +29,14 @@ let package = Package(
         .executableTarget(name: "kitbag-mcp", dependencies: ["AgentAccess"]),
         .executableTarget(
             name: "Kitbag",
-            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "RemoteFiles", "SwiftTerm"],
+            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "RemoteFiles", "Snippets", "SwiftTerm"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
         .testTarget(name: "SSHRuntimeTests", dependencies: ["SSHRuntime", "SSHConfigKit"]),
         .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"], resources: [.copy("ssh-editor-1.6-vault.json")]),
         .testTarget(name: "RemoteFilesTests", dependencies: ["RemoteFiles", "SSHRuntime"], resources: [.copy("fake-s3.py")]),
+        .testTarget(name: "SnippetsTests", dependencies: ["Snippets"]),
         .testTarget(name: "BrowserAccessTests", dependencies: ["BrowserAccess", "AgentAccess", "SSHVault"]),
         .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHRuntime", "SSHVault"]),
     ]

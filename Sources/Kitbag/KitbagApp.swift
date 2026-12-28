@@ -348,6 +348,7 @@ private struct GoMenu: View {
     private static func shortcut(_ page: SidebarPage, _ index: Int) -> KeyboardShortcut {
         switch page {
         case .files: KeyboardShortcut("f", modifiers: [.command, .option])
+        case .connections: KeyboardShortcut("k", modifiers: [.command, .option])
         case .snippets: KeyboardShortcut("s", modifiers: [.command, .option])
         case .calculator: KeyboardShortcut("c", modifiers: [.command, .option])
         case .disk: KeyboardShortcut("u", modifiers: [.command, .option])

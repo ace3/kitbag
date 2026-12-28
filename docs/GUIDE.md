@@ -10,6 +10,7 @@
 - [Copy and edit files on a server](#copy-and-edit-files-on-a-server)
 - [Open an S3 bucket](#open-an-s3-bucket)
 - [Open Google Drive or Dropbox](#open-google-drive-or-dropbox)
+- [Change or delete a connection](#change-or-delete-a-connection)
 - [Sync two folders](#sync-two-folders)
 - [Keep commands and code as snippets](#keep-commands-and-code-as-snippets)
 - [Calculate](#calculate)
@@ -165,7 +166,7 @@ Copying, pausing, editing and deleting work as on a server. A few things are dif
 
 **Share a file:** right-click it and choose **Copy Link**, for an hour, a day or 7 days. Anyone who has the link can download the file until then. It can't be taken back, except by deleting the file or the access key. With a profile that signs in for a limited time, such as single sign-on, the link ends when that sign-in does.
 
-The bucket's settings, and **Remove … From Kitbag**, are in the **…** menu above its side. Removing it only takes it off the list. The bucket stays, and so does its key in the vault.
+To change, rename or delete it, see [Change or delete a connection](#change-or-delete-a-connection).
 
 AI agents can't use buckets, and can't read the key unless you share the secret with them.
 
@@ -182,7 +183,7 @@ You need the `rclone` command (`brew install rclone`). It signs in and moves the
 
 Drives you already set up with `rclone config` are in the menu without this. Kitbag shows those of the types Google Drive and Dropbox.
 
-**Your own Google client ID.** Without one, rclone uses an ID that it shares with everybody. rclone says that this one will be very slow from April 2027. [rclone's instructions](https://rclone.org/drive/#making-your-own-client-id) show how to make your own for free. Publish the app there, as they say: Google ends the sign-in of an unpublished one after 7 days. If that happens, choose **Sign In Again…**.
+**Your own Google client ID.** Without one, rclone uses an ID that it shares with everybody. Google often refuses its requests, because it gets too many. Kitbag then tries again for about half a minute before it tells you. rclone also says that this ID will be very slow from April 2027. [rclone's instructions](https://rclone.org/drive/#making-your-own-client-id) show how to make your own for free. Publish the app there, as they say: Google ends the sign-in of an unpublished one after 7 days. If that happens, choose **Sign In Again…**. To add an ID to a drive you have already, click **Edit…** next to it on the **Connections** page.
 
 Copying, editing and deleting work as on a server. A few things are different:
 
@@ -192,11 +193,23 @@ Copying, editing and deleting work as on a server. A few things are different:
 - **Uploads** start again after a pause, for the files that weren't complete. Large downloads go on where they stopped.
 - **Permissions and owners** don't exist there.
 
-**Where the sign-in is.** rclone keeps it in `~/.config/rclone/rclone.conf`, readable for your user but not encrypted. Kitbag never reads that file. The client ID and secret pass through Kitbag once, when you add the drive. While you sign in, they are visible in this Mac's list of running programs. If you protected rclone's settings with a password, Kitbag can't open them.
-
-To remove a drive, run `rclone config delete "NAME"`. The files in it stay. You can also end rclone's access in the settings of your Google or Dropbox account.
+**Where the sign-in is.** rclone keeps it in `~/.config/rclone/rclone.conf`, readable for your user but not encrypted. Kitbag never reads that file. The client ID and secret pass through Kitbag once, when you add the drive or change its ID. While you sign in, they are visible in this Mac's list of running programs. If you protected rclone's settings with a password, Kitbag can't open them.
 
 AI agents can't use cloud drives.
+
+## Change or delete a connection
+
+The **Connections** page (⌥⌘K) lists your cloud drives and buckets. Servers are on the **Hosts** page.
+
+![The Connections page with a Google Drive and a Dropbox](images/connections.png)
+
+- **Open** shows it on the Files page.
+- **Edit…** changes the name, and for Google Drive the client ID. A new ID needs a new sign-in. The drive stays as it is until that worked. For a bucket, it opens all settings.
+- **Rename…**, **Sign In Again…** and **Delete…** are in the **…** menu.
+
+Deleting a connection never deletes files. A bucket's key stays in the vault. For a cloud drive, the sign-in is removed from rclone's settings, so other programs that use rclone lose the drive too. To end rclone's access completely, also remove it in the settings of your Google or Dropbox account.
+
+A drive can't be renamed or deleted while its files are being copied or edited. A drive whose name is only a number can be renamed with `rclone config`.
 
 ## Sync two folders
 
@@ -511,6 +524,7 @@ Press ⌘, to open them.
 | ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
 | ⌘0 | Passwords |
 | ⌥⌘F | Files |
+| ⌥⌘K | Connections |
 | ⌥⌘S | Snippets |
 | ⌥⌘C | Calculator |
 | ⌥⌘U | Disk Usage |
@@ -534,6 +548,7 @@ Press ⌘, to open them.
 - **Connect does nothing.** Allow Kitbag to control your terminal in **System Settings › Privacy & Security › Automation**.
 - **"Permission denied" for a host with a vault key.** Unlock the vault. If the panel says its key is in the vault, click **Open Vault**.
 - **The Chrome extension can't reach Kitbag.** Turn on the switch under **Passwords › Fill in Chrome…**. If you moved the app, open it once from its new place.
+- **"Google refuses requests for now."** Wait a few minutes. To prevent it, give the drive [your own client ID](#open-google-drive-or-dropbox).
 - **"Not synced."** The Vault page shows the reason under the sync location. For a folder, check that Dropbox is running.
 - **A save went wrong.** Choose **File › Restore a Backup…**.
 

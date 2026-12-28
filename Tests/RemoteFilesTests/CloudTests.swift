@@ -25,7 +25,7 @@ private struct FakeDrive {
             program = folder["script"]
         } else { program = rclone! }
     }
-    var tool: Rclone { Rclone(program: program, environment: environment) }
+    var tool: Rclone { Rclone(program: program, environment: environment, waits: [.milliseconds(10), .milliseconds(10)]) }
     func place(_ kind: CloudDrive.Kind = .google) -> CloudPlace { CloudPlace(CloudDrive(name: "My Drive", kind: kind), tool: tool) }
     func write(_ text: String, _ path: String) throws {
         try FileManager.default.createDirectory(atPath: FilePath.parent(folder[path]), withIntermediateDirectories: true)
@@ -268,6 +268,71 @@ private struct FakeDrive {
         try await fake.tool.add(CloudDrive(name: "Work", kind: .google), clientID: "id", clientSecret: "hush")
         #expect(try await fake.tool.drives().map(\.name) == ["box", "Other", "Work"])
         #expect(String(decoding: fake.folder.data("conf.log")!, as: UTF8.self).split(separator: "\n").last == "config create Work drive scope=drive client_id=id client_secret=hush --no-output")
+    }
+
+    /// What Google says to the client ID that everybody uses.
+    @Test func tooManyRequests() async throws {
+        let refuse = #"echo x >> "$RCLONE_CONFIG.count"; if [ "$(wc -l < "$RCLONE_CONFIG.count")" -le TIMES ]; then echo "2026/12/28 19:35:00 NOTICE: Failed to lsjson with 2 errors: last error was: error in ListJSON: couldn't list directory: googleapi: Error 403: Quota exceeded for quota metric 'Queries' and limit 'Queries per minute' of service 'drive.googleapis.com' for consumer 'project_number:1'., rateLimitExceeded" >&2; exit 1; fi; exec "$RCLONE" "$@""#
+        let twice = try FakeDrive(script: refuse.replacing("TIMES", with: "2"))
+        try twice.write("1", "drive/sub/one")
+        #expect(try await twice.place().list("/sub").map(\.name) == ["one"])
+        #expect(twice.folder.data("conf.count")?.count == 6)
+        let always = try FakeDrive(script: refuse.replacing("TIMES", with: "99"))
+        do {
+            _ = try await always.place().list("/sub")
+            Issue.record("listed")
+        } catch FileError.disconnected(let reason) { #expect(reason.contains("Connections page")) }
+        #expect(always.folder.data("conf.count")?.count == 6)
+        // Others aren't asked for again.
+        await #expect(throws: FileError.notFound) { try await twice.place().list("/none") }
+        #expect(twice.folder.data("conf.count")?.count == 8)
+    }
+
+    private static let settings = """
+        [a drive]
+        type = drive
+        scope = drive
+        team_drive = T1
+        token = {"access_token":"x","expiry":"2020-01-01T00:00:00Z"}
+
+        [taken]
+        type = alias
+        remote = /tmp
+
+        """
+
+    @Test func renaming() async throws {
+        let fake = try FakeDrive(), drive = CloudDrive(name: "a drive", kind: .google)
+        try fake.folder.write(Data(Self.settings.utf8), "conf")
+        for bad in ["taken", "", "-x", "a:b", "a\nq"] { await #expect(throws: FileError.self) { try await fake.tool.rename(drive, to: bad) } }
+        #expect(String(decoding: fake.folder.data("conf")!, as: UTF8.self) == Self.settings)
+        try await fake.tool.rename(drive, to: "Büro + 1")
+        let now = String(decoding: fake.folder.data("conf")!, as: UTF8.self)
+        #expect(now.contains("[Büro + 1]") && !now.contains("[a drive]") && now.contains("[taken]") && now.contains("team_drive = T1") && now.contains(#""access_token":"x""#))
+        // The menu would take a number for a position.
+        try await fake.tool.rename(CloudDrive(name: "Büro + 1", kind: .google), to: "2")
+        await #expect(throws: FileError.self) { try await fake.tool.rename(CloudDrive(name: "2", kind: .google), to: "three") }
+        #expect(try await fake.tool.drives().map(\.name) == ["2"])
+        try await fake.tool.remove(CloudDrive(name: "2", kind: .google))
+        #expect(try await fake.tool.drives().isEmpty && String(decoding: fake.folder.data("conf")!, as: UTF8.self).contains("[taken]"))
+    }
+
+    /// The sign-in is left out: `config_refresh_token=false` keeps the old one.
+    @Test func ownClientID() async throws {
+        let script = #"if [ "$1 $2" = "config update" ]; then [ ! -e "$RCLONE_CONFIG.refuse" ] || { "$RCLONE" "$@" config_refresh_token=false; echo 'Error: Auth Error Description: access_denied' >&2; exit 2; }; exec "$RCLONE" "$@" config_refresh_token=false; fi; exec "$RCLONE" "$@""#
+        let fake = try FakeDrive(script: script), drive = CloudDrive(name: "a drive", kind: .google)
+        try fake.folder.write(Data(Self.settings.utf8), "conf")
+        try fake.folder.write(Data(), "conf.refuse")
+        #expect(try await !fake.tool.hasOwnID(drive))
+        await #expect(throws: FileError.failed("The access wasn’t allowed in the browser.")) { try await fake.tool.use(clientID: "id", clientSecret: "hush", for: drive) }
+        #expect(try await fake.tool.drives() == [drive])
+        #expect(try await !fake.tool.hasOwnID(drive))
+        unlink(fake.folder["conf.refuse"])
+        try await fake.tool.use(clientID: "id", clientSecret: "hush", for: drive)
+        #expect(try await fake.tool.drives() == [drive])
+        #expect(try await fake.tool.hasOwnID(drive))
+        let now = String(decoding: fake.folder.data("conf")!, as: UTF8.self)
+        #expect(now.contains("client_id = id\n") && now.contains("client_secret = hush\n") && now.contains("team_drive = T1") && now.contains("[taken]"))
     }
 
     @Test func withoutSettings() async throws {

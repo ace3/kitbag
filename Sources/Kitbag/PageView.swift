@@ -45,7 +45,7 @@ struct PageView: View {
                 case .snippets: SnippetButtons(model: model)
                 case .calculator: CalculatorButtons(model: model)
                 case .disk: DiskButtons(disk: model.disk)
-                case .agents, .terminal, .files: EmptyView()
+                case .agents, .terminal, .files, .connections: EmptyView()
                 case .doctor: CheckAgainButton(model: model)
                 }
             }
@@ -72,6 +72,7 @@ struct PageView: View {
                 case .terminal: TerminalPage(model: model)
                 case .logins: LoginsPage(model: model)
                 case .files: FilesPage(model: model, files: model.files)
+                case .connections: ConnectionsPage(model: model, files: model.files)
                 case .snippets: SnippetsPage(model: model, snippets: model.snippets)
                 case .calculator: CalculatorPage(model: model, calculator: model.calculator)
                 case .disk: DiskPage(model: model, disk: model.disk)

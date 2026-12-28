@@ -53,6 +53,7 @@ enum ThemeMode: String {
     case auto, light, dark
 }
 
+/// The order gives the first ten their shortcuts, ⌘1 to ⌘0. The sidebar shows them by `PageGroup`.
 enum SidebarPage: String, CaseIterable, Identifiable {
     case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, connections, snippets, calculator, disk
 
@@ -95,6 +96,22 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .snippets: "text.page"
         case .calculator: "plus.forwardslash.minus"
         case .disk: "chart.pie"
+        }
+    }
+}
+
+/// The pages as the sidebar and the Go menu group them.
+enum PageGroup: String, CaseIterable, Identifiable {
+    case servers = "Servers", storage = "Storage", security = "Security", tools = "Tools"
+
+    var id: Self { self }
+
+    var pages: [SidebarPage] {
+        switch self {
+        case .servers: [.hosts, .terminal, .tunnels, .knownHosts, .doctor]
+        case .storage: [.files, .connections, .disk]
+        case .security: [.vault, .logins, .secrets, .keys, .agents]
+        case .tools: [.snippets, .calculator]
         }
     }
 }

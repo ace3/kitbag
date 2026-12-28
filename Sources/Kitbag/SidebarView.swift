@@ -77,9 +77,12 @@ private struct SpacePage: View {
                     .padding(.horizontal, 8)
                     .padding(.bottom, 6)
                 SearchButton { model.searchQuery = ""; model.isSearching = true }
-                    .padding(.bottom, 10)
-                ForEach(SidebarPage.allCases) { page in
-                    SidebarRow(title: page.title, symbol: page.symbol, detail: detail(page), isSelected: model.page == page) { model.page = page }
+                ForEach(PageGroup.allCases) { group in
+                    SidebarSection(model: model, id: group.rawValue, title: group.rawValue) {
+                        ForEach(group.pages) { page in
+                            SidebarRow(title: page.title, symbol: page.symbol, detail: detail(page), isSelected: model.page == page) { model.page = page }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 10)

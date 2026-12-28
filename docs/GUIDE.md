@@ -32,6 +32,8 @@
 
 Kitbag opens `~/.ssh/config` and every file it includes. There is nothing to import. It changes nothing until you save.
 
+The sidebar sorts the pages into **Servers**, **Storage**, **Security** and **Tools**. Click a title to fold its pages away, and again to bring them back.
+
 Top-level groups are at the bottom of the sidebar. Click one, or swipe the sidebar, to switch. Hosts without a group are under **Ungrouped**. Press ⌘K to search all hosts.
 
 If SSH Config Editor is open too, quit it. Otherwise it may write its older copy over your changes.

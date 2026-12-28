@@ -39,13 +39,17 @@ public final class S3Place: ObjectPlace {
         self.ledger = .at(ledger)
     }
 
-    /// Whether it can be reached. Also cancels uploads that nobody went on with for a week.
+    /// Whether it can be reached.
     public func check() async throws {
         if account.bucket.isEmpty { _ = try await list("/") } else {
             struct Page: Decodable {}
             _ = try await tool.call("list-objects-v2", [("bucket", account.bucket), ("max-items", "1")], timeout: .seconds(60), as: Page.self)
         }
-        for tag in await ledger.old(in: id, before: .now.addingTimeInterval(-7 * 86400)) { await cancel(tag) }
+    }
+
+    /// Cancels uploads that nobody went on with for a week, because the service charges for their parts.
+    public func cancelOldUploads(before date: Date = .now.addingTimeInterval(-7 * 86400)) async {
+        for tag in await ledger.old(in: id, before: date) { await cancel(tag) }
     }
 
     // MARK: Names

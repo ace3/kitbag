@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kitbag",
-  "version": "1.8",
+  "version": "1.9",
   "description": "Fills logins from your Kitbag vault when you ask for it.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuro3mD6Mq0RAVQ4uscK4XnZ+9T9P2zvNiIw77Fx9Z0XAmvXBaICiflI8ffVCH5toWmKVT0r9WST6Z5FexwI8zqxiP6uelxIhzYXs4f5AgAXV17zV5ZkEbBzHzDdmpHLrDgBR4gU0F/oUjmPJndIPb7J5unznz3Xw31jY+lcs6KIVNIdnjew1lxNSkeT9tZmmosGbWX/2yEu8qoFFYRecnhcr5//dc2EdGUOLN6TacR20AIsEQE8dSpCSID9W7JkoTn0cmm3XoDReuNa1e2hHfOQwBiDUqPdir1oa64jUrbyOez3aNt5HmFSUYzw+qya9+VbpwhyOtIzmmgzVkAcpJQIDAQAB",
   "minimum_chrome_version": "116",

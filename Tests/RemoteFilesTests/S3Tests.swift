@@ -93,6 +93,13 @@ private final class FakeS3: Sendable {
         await #expect(throws: (any Error).self) { try await task.value }
         try await copy.run(replacing: false) { steps.add($0) }
         #expect(steps.all[0] >= 8 * 1024 * 1024)
+        // Another one that nobody goes on with.
+        let left = Task { try await FileCopy(from: folder["one"], in: mac, to: "/left", in: place).run(replacing: false) { if $0 > 0 { withUnsafeCurrentTask { $0?.cancel() } } } }
+        await #expect(throws: (any Error).self) { try await left.value }
+        await place.cancelOldUploads()
+        #expect(folder.data("uploads") != Data("{}".utf8))
+        await place.cancelOldUploads(before: .now)
+        #expect(folder.data("uploads") == Data("{}".utf8))
         #expect(try await s3.requests().filter { $0.hasPrefix("POST /photos/one uploads") }.count == 1)
         try await FileCopy(from: "/one", in: place, to: folder["back"], in: mac).run(replacing: false)
         #expect(folder.data("back") == data)
@@ -176,6 +183,14 @@ private final class FakeS3: Sendable {
         let folder = try Folder(), s3 = try FakeS3(), place = s3.place(ledger: folder["uploads"])
         for path in ["/file:///etc/hosts", "/fileb://x", "/a//b", "/../x", "x"] { await #expect(throws: FileError.self) { try await place.entry(path, follow: true) } }
         #expect(try await s3.requests().isEmpty)
+    }
+
+    @Test func linksWorkWithoutAKey() async throws {
+        let folder = try Folder(), s3 = try FakeS3(), place = s3.place(ledger: folder["uploads"])
+        try await put(folder, place, ["/a b/é.txt"])
+        let link = try #require(URL(string: try await place.link("/a b/é.txt", for: .seconds(3600))))
+        #expect(link.query()?.contains("X-Amz-Expires=3600") == true && !link.absoluteString.contains("only for this test"))
+        #expect(try await String(decoding: URLSession.shared.data(from: link).0, as: UTF8.self) == "hello")
     }
 
     @Test func dates() {

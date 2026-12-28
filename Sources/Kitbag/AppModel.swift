@@ -228,7 +228,7 @@ final class AppModel {
             return switch $0 {
             case .mac: files.mac
             case .server(let alias): try await openFiles(on: alias)
-            case .bucket(let bucket): try openBucket(bucket)
+            case .bucket(let bucket): try openBucket(bucket, cleansUp: true)
             }
         }
         vault.onLock.append { [weak self] in self?.files.closeBuckets() }
@@ -740,10 +740,12 @@ final class AppModel {
     var fileHosts: [String] { inventory?.hosts.filter { !$0.isDisabled }.map(\.alias) ?? [] }
 
     /// The key stays in memory for as long as the Files page uses the bucket.
-    func openBucket(_ bucket: Bucket, keys: S3Keys? = nil) throws -> S3Place {
+    func openBucket(_ bucket: Bucket, keys: S3Keys? = nil, cleansUp: Bool = false) throws -> S3Place {
         guard let program = S3Store.program else { throw FileError.failed("Buckets need the aws command. Install it with: brew install awscli") }
         let keys = try keys ?? bucket.secret.map(vault.keys)
-        return S3Place(bucket.account, keys: keys, program: program, ledger: "\(home)/Library/Application Support/Kitbag/uploads.json")
+        let place = S3Place(bucket.account, keys: keys, program: program, ledger: "\(home)/Library/Application Support/Kitbag/uploads.json")
+        if cleansUp { Task { await place.cancelOldUploads() } }
+        return place
     }
 
     /// A connection for the Files page. A key that asks before each use is approved here, once for the connection.

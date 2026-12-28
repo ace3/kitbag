@@ -3,7 +3,7 @@ import AppKit
 
 /// Debug builds only: `KITBAG_SNAPSHOT=/path/to.png` writes the window to an image and quits.
 /// `KITBAG_SHOW` sets it up first, such as `host=web1,tab=file`, `group=work`, `page=doctor` or
-/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
+/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
 /// like the mouse and keyboard, `press=Name` and `field=Name` use the control VoiceOver calls that, `menu=Edit>Redo` picks a menu item, `choose=Off` one of a menu opened by `press`, `wait=1` waits, and the state after each is printed. Add `-appearance light` or `-appearance dark` to choose the look.
 enum WindowSnapshot {
     static func runIfAsked(_ model: AppModel) {
@@ -32,7 +32,7 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "double="].contains(where: part.hasPrefix) {
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
@@ -121,11 +121,15 @@ enum WindowSnapshot {
             menu.performActionForItem(at: index)
             return
         }
-        if step.hasPrefix("go=") || step.hasPrefix("pick=") || step.hasPrefix("permit=") {
+        if step.hasPrefix("go=") || step.hasPrefix("pick=") || step.hasPrefix("permit=") || step.hasPrefix("open=") || step.hasPrefix("trash=") {
             let files = KitbagApp.model.files, parts = value.split(separator: ":", maxSplits: 1).map(String.init), pane = parts[0] == "left" ? files.left : files.right
             if step.hasPrefix("permit="), let spot = pane.spot, let entry = pane.shown.first(where: { $0.name == parts[1] }) {
                 files.permissions = .init(pane: pane, spot: spot, path: "\(pane.path)/\(entry.name)", entry: entry)
                 return
+            }
+            if step.hasPrefix("open=") || step.hasPrefix("trash=") {
+                guard let entry = pane.shown.first(where: { $0.name == parts[1] }) else { return print("  not found: \(value)") }
+                return step.hasPrefix("open=") ? files.openEntry(entry, in: pane) : files.delete([entry], in: pane)
             }
             if step.hasPrefix("go=") { files.go(to: parts[1], in: pane) } else { pane.selection = Set(parts[1].split(separator: "+").map(String.init)) }
             return

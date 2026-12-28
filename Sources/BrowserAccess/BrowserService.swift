@@ -20,13 +20,13 @@ public struct BrowserService: Sendable {
 
     public func answer(_ request: String, _ arguments: JSONValue) async -> AgentService.Answer {
         do { return .init(text: JSONValue.object(try await fields(request, arguments)).compact, isError: false) } catch let error as AgentError { return .init(text: error.message, isError: true) } catch {
-            return .init(text: "SSH Editor couldn’t do this.", isError: true)
+            return .init(text: "Kitbag couldn’t do this.", isError: true)
         }
     }
 
     private func fields(_ request: String, _ arguments: JSONValue) async throws -> [JSONValue.Field] {
         func text(_ name: String) throws -> String {
-            guard case .string(let text)? = arguments[name], text.utf8.count <= 8192 else { throw AgentError("The extension sent something SSH Editor doesn’t understand.") }
+            guard case .string(let text)? = arguments[name], text.utf8.count <= 8192 else { throw AgentError("The extension sent something Kitbag doesn’t understand.") }
             return text
         }
         if request == "unlock" {
@@ -64,12 +64,12 @@ public struct BrowserService: Sendable {
             return []
         case "add":
             let username = try text("username"), title = try text("title").trimmingCharacters(in: .whitespaces)
-            guard !logins.contains(where: { $0.content.username.lowercased() == username.lowercased() }) else { throw AgentError("There is already a login with this username. Change it in SSH Editor.") }
+            guard !logins.contains(where: { $0.content.username.lowercased() == username.lowercased() }) else { throw AgentError("There is already a login with this username. Change it in Kitbag.") }
             var content = Login.Content(title: title.isEmpty ? site.host : title, username: username, password: try text("password"), websites: [site.text])
             if content.password.isEmpty { content.password = PasswordMaker().make() }
-            do { try await host.add(content) } catch let error as AgentError { throw error } catch { throw AgentError("SSH Editor couldn’t save it.") }
+            do { try await host.add(content) } catch let error as AgentError { throw error } catch { throw AgentError("Kitbag couldn’t save it.") }
             return Self.values(of: content)
-        default: throw AgentError("The extension is newer than SSH Editor. Update SSH Editor.")
+        default: throw AgentError("The extension is newer than Kitbag. Update Kitbag.")
         }
     }
 

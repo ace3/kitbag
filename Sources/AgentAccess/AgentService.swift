@@ -94,7 +94,7 @@ public actor AgentService {
             await host.log(entry)
             return Answer(text: text, isError: false)
         } catch {
-            let message = (error as? AgentError)?.message ?? "SSH Editor couldn’t do this: \(error.localizedDescription)"
+            let message = (error as? AgentError)?.message ?? "Kitbag couldn’t do this: \(error.localizedDescription)"
             if [.refused, .approved, .remembered].contains(entry.outcome), entry.detail == nil { entry.detail = message }
             await host.log(entry)
             return Answer(text: message, isError: true)
@@ -109,7 +109,7 @@ public actor AgentService {
             let list = shared.map { secret in
                 JSONValue.object([.init("path", .string(secret.path)), .init("fields", .array(secret.value.fieldNames.map(JSONValue.string))), .init("can_be_read", .bool(secret.isReadableByAgents))])
             }
-            return list.isEmpty ? "No secrets are shared with agents. The user can share a folder or a login in SSH Editor, on the Agents page." : JSONValue.object([.init("secrets", .array(list))]).pretty
+            return list.isEmpty ? "No secrets are shared with agents. The user can share a folder or a login in Kitbag, on the Agents page." : JSONValue.object([.init("secrets", .array(list))]).pretty
 
         case .read(let reference):
             func find(_ entry: inout AgentLog.Entry) async throws -> String {
@@ -129,7 +129,7 @@ public actor AgentService {
             func check(_ entry: inout AgentLog.Entry) async throws {
                 let access = try await openVault(client, &entry)
                 guard Self.isShared(path, access.folders) else { throw AgentError("“\(path)” isn’t in a folder that is shared with agents.") }
-                guard !access.secrets.contains(where: { $0.path == path }) else { throw AgentError("“\(path)” is already there. Agents can only add new secrets; the user can change it in SSH Editor.") }
+                guard !access.secrets.contains(where: { $0.path == path }) else { throw AgentError("“\(path)” is already there. Agents can only add new secrets; the user can change it in Kitbag.") }
             }
             try await check(&entry)
             try await ask(.add(path: path, given: given.fields!.map(\.name), random: random), client, key: "add \(path)", &entry)
@@ -156,7 +156,7 @@ public actor AgentService {
             _ = try await openVault(client, &entry)
             let hosts = try await host.hosts()
             entry.outcome = .answered
-            return hosts.isEmpty ? "No servers are shared with agents. The user can share one in SSH Editor, on the Agents page." : JSONValue.object([.init("hosts", .array(hosts.map(JSONValue.string)))]).pretty
+            return hosts.isEmpty ? "No servers are shared with agents. The user can share one in Kitbag, on the Agents page." : JSONValue.object([.init("hosts", .array(hosts.map(JSONValue.string)))]).pretty
 
         case .runOnHost(let name, let line):
             func find(_ entry: inout AgentLog.Entry) async throws -> (RemoteTarget, keys: [VaultItem]) {
@@ -221,7 +221,7 @@ public actor AgentService {
     /// The beginning and, because errors come last, more of the end.
     static func shortened(_ text: String, isCut: Bool) -> String {
         if text.isEmpty { return "(no output)" }
-        let end = isCut ? "\n[The output was longer than SSH Editor keeps. The rest is missing.]" : ""
+        let end = isCut ? "\n[The output was longer than Kitbag keeps. The rest is missing.]" : ""
         guard text.count > shownOutput else { return text + end }
         let first = text.prefix(shownOutput / 4), last = text.suffix(shownOutput - shownOutput / 4)
         return "\(first)\n[\(text.count - shownOutput) characters left out]\n\(last)\(end)"
@@ -257,7 +257,7 @@ public actor AgentService {
         guard case .open(let secrets, let folders) = await host.vault() else {
             entry.outcome = .locked
             await host.wantsUnlock(client: client)
-            throw AgentError("The vault is locked. Ask the user to unlock it in SSH Editor, then try again.")
+            throw AgentError("The vault is locked. Ask the user to unlock it in Kitbag, then try again.")
         }
         return (secrets, folders)
     }

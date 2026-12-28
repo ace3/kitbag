@@ -56,12 +56,12 @@ public struct KeyPair: Sendable, Equatable {
 /// in an argument or in the environment.
 enum Askpass {
     static func answering<T: Sendable>(_ passphrase: String, _ body: ([String: String]) async throws -> T) async throws -> T {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString)")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "kitbag-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: folder) }
         let pipe = folder.appending(path: "answer").path, script = folder.appending(path: "ask").path
         // Asked a second time, the pipe is gone and the answer is empty.
-        try Data("#!/bin/sh\n[ -p \"$SSHEDITOR_ANSWER\" ] || exit 1\nIFS= read -r answer < \"$SSHEDITOR_ANSWER\"\n/bin/rm -f \"$SSHEDITOR_ANSWER\"\nprintf '%s\\n' \"$answer\"\n".utf8).write(to: URL(fileURLWithPath: script))
+        try Data("#!/bin/sh\n[ -p \"$KITBAG_ANSWER\" ] || exit 1\nIFS= read -r answer < \"$KITBAG_ANSWER\"\n/bin/rm -f \"$KITBAG_ANSWER\"\nprintf '%s\\n' \"$answer\"\n".utf8).write(to: URL(fileURLWithPath: script))
         guard chmod(script, 0o700) == 0, mkfifo(pipe, 0o600) == 0 else { throw KeyError.unreadable(folder.path) }
         // Open for both ways, so this neither waits for a reader nor for a writer.
         let descriptor = open(pipe, O_RDWR | O_NONBLOCK)
@@ -69,6 +69,6 @@ enum Askpass {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         try handle.write(contentsOf: Data((passphrase + "\n").utf8))
         defer { try? handle.close() }
-        return try await body(["SSH_ASKPASS": script, "SSH_ASKPASS_REQUIRE": "force", "SSHEDITOR_ANSWER": pipe])
+        return try await body(["SSH_ASKPASS": script, "SSH_ASKPASS_REQUIRE": "force", "KITBAG_ANSWER": pipe])
     }
 }

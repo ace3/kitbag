@@ -1,6 +1,7 @@
-# SSH Editor guide
+# Kitbag guide
 
 - [First start](#first-start)
+- [Move from SSH Editor](#move-from-ssh-editor)
 - [Edit a host](#edit-a-host)
 - [Save, undo and restore](#save-undo-and-restore)
 - [Choose how a host connects](#choose-how-a-host-connects)
@@ -20,11 +21,29 @@
 
 ## First start
 
-SSH Editor opens `~/.ssh/config` and every file it includes. There is nothing to import. It changes nothing until you save.
+Kitbag opens `~/.ssh/config` and every file it includes. There is nothing to import. It changes nothing until you save.
 
 Top-level groups are at the bottom of the sidebar. Click one, or swipe the sidebar, to switch. Hosts without a group are under **Ungrouped**. Press ⌘K to search all hosts.
 
 If SSH Config Editor is open too, quit it. Otherwise it may write its older copy over your changes.
+
+## Move from SSH Editor
+
+Kitbag is the new name of SSH Editor, from version 1.7 on. It is a separate app to macOS, so both can be installed.
+
+1. Quit SSH Editor, also in the menu bar.
+2. Open Kitbag. It copies your vault, backups, settings and the agents' log, and leaves the originals alone.
+3. Unlock the vault once and check that everything is there.
+
+Then, if you use them:
+
+- **Vault sync with a folder:** update all your Macs. Kitbag writes `Kitbag Vault.json`. It still takes in changes from `SSH Editor Vault.json`, but a Mac with SSH Editor doesn't see changes made in Kitbag. When all Macs have Kitbag, delete the old file.
+- **Vault sync with S3:** nothing to do. The file keeps the name you gave it.
+- **Chrome:** open **Passwords › Fill in Chrome…** and load the extension from its new folder.
+- **AI agents:** remove the old entry with `claude mcp remove --scope user ssh-editor` or `codex mcp remove ssh-editor`, then [set up Kitbag](#set-it-up).
+- **Terminal:** macOS asks again whether the app may control iTerm or Terminal.
+
+To clean up, move SSH Editor and `~/Library/Application Support/SSH Editor` to the Trash. **That folder still has your vault as it was.** If you change the master password, the old copy keeps opening with the old one.
 
 ## Edit a host
 
@@ -50,7 +69,7 @@ Edits collect until you save them, so you can change several hosts at once. Undo
 2. Check the changed lines, and the list of hosts whose settings change.
 3. Click **Save**.
 
-Each save first copies your files to `~/Library/Application Support/SSH Editor/Backups`. To go back, choose **File › Restore a Backup…**, or open one host's **History** tab.
+Each save first copies your files to `~/Library/Application Support/Kitbag/Backups`. To go back, choose **File › Restore a Backup…**, or open one host's **History** tab.
 
 If your config has a `Match exec` line, ssh has to run its command to work out your settings. The app shows you the command and asks once before allowing that.
 
@@ -68,7 +87,7 @@ Some servers block an address for a short time after many connections that never
 
 ## Connect and test
 
-**Connect** (⌘O) opens a tab in iTerm or Terminal and runs `ssh <host>`. macOS asks once for permission. To connect inside SSH Editor instead, see [the built-in terminal](#use-the-built-in-terminal).
+**Connect** (⌘O) opens a tab in iTerm or Terminal and runs `ssh <host>`. macOS asks once for permission. To connect inside Kitbag instead, see [the built-in terminal](#use-the-built-in-terminal).
 
 **Test** signs in to each host on the way and leaves again. It never accepts a new host key; for a new server, connect once in the terminal and compare the fingerprint.
 
@@ -76,11 +95,11 @@ Some servers block an address for a short time after many connections that never
 
 ## Use the built-in terminal
 
-Choose **Open in SSH Editor** in a host's **…** menu, or press ⇧⌘O. The connection opens in a tab on the **Terminal** page. To make **Connect** always do this, choose **SSH Editor** under **Settings › Terminal › Connect in**.
+Choose **Open in Kitbag** in a host's **…** menu, or press ⇧⌘O. The connection opens in a tab on the **Terminal** page. To make **Connect** always do this, choose **Kitbag** under **Settings › Terminal › Connect in**.
 
 It runs the same `ssh` with the same config, so routes, keys and questions such as a new host key work as in any terminal. Connections stay open while you use other pages. Quitting closes them.
 
-**Keep a session with tmux or screen.** In the host's settings, set **Keep the session in** to `tmux` or `screen` and give the session a name. Connecting then joins that session, or starts it. If the connection drops, click **Reconnect** and go on where you were. The program has to be installed on the server. This is a setting of SSH Editor, not part of your SSH config.
+**Keep a session with tmux or screen.** In the host's settings, set **Keep the session in** to `tmux` or `screen` and give the session a name. Connecting then joins that session, or starts it. If the connection drops, click **Reconnect** and go on where you were. The program has to be installed on the server. This is a setting of Kitbag, not part of your SSH config.
 
 **Keys that ask before each use** work here, after Touch ID. For such a connection, agent forwarding and shared connections are off, so nothing else can use the key.
 
@@ -105,7 +124,7 @@ The vault keeps private keys in one encrypted file instead of loose files in `~/
 
 To make a new key, click **New Key…** on the Vault page, then **Copy Public Key** and add it to your server's `~/.ssh/authorized_keys`.
 
-**Lock and unlock.** While the vault is unlocked, any program running as you can use its keys through `ssh-agent`. By default they are taken back after 8 hours; you can choose another time, or click **Lock Now**. Quitting SSH Editor doesn't lock them.
+**Lock and unlock.** While the vault is unlocked, any program running as you can use its keys through `ssh-agent`. By default they are taken back after 8 hours; you can choose another time, or click **Lock Now**. Quitting Kitbag doesn't lock them.
 
 Hosts name the public key, for example `IdentityFile ~/.ssh/vault/work.pub`. This works together with `IdentitiesOnly yes`.
 
@@ -129,7 +148,7 @@ A secret has a path, such as `myapp/staging/db`, and named fields, such as `user
 | JSON | The whole secret as JSON, for numbers, lists and nested values |
 | History | The last 10 versions. **Restore** makes an old one current again. |
 
-A copied value is removed from the clipboard after a minute if SSH Editor is still running, and isn't sent to your other devices.
+A copied value is removed from the clipboard after a minute if Kitbag is still running, and isn't sent to your other devices.
 
 **Import.** Click **Import…** and paste the text or choose a file:
 
@@ -151,7 +170,7 @@ The **Passwords** page keeps logins for websites and apps in the same encrypted 
 
 > **Your first login changes the vault's file.** SSH Editor 1.5 and older can't open or sync the vault after that, so update your other Macs too. The app asks first, and keeps the old file as `before-logins.json` next to the vault until you change the master password.
 
-**One-time codes.** When a site offers an authenticator app, choose to enter the key by hand and paste it into **Key**. An `otpauth://` address works too. SSH Editor then shows the current code. With the password and the code in one vault, someone who opens the vault has both. For your most important accounts, consider keeping the code somewhere else.
+**One-time codes.** When a site offers an authenticator app, choose to enter the key by hand and paste it into **Key**. An `otpauth://` address works too. Kitbag then shows the current code. With the password and the code in one vault, someone who opens the vault has both. For your most important accounts, consider keeping the code somewhere else.
 
 **Fields of your own** are for a PIN, a recovery code or anything else. The lock decides whether a field is hidden until you click the eye.
 
@@ -163,30 +182,30 @@ The last 10 versions of each login are under **History**. The filter searches ti
 
 1. On the **Passwords** page, click **Fill in Chrome…** and turn on the switch.
 2. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Show Folder in Finder** and drag the folder **Chrome Extension** onto that page. Pin SSH Editor in Chrome's toolbar.
+3. Click **Show Folder in Finder** and drag the folder **Chrome Extension** onto that page. Pin Kitbag in Chrome's toolbar.
 
 On a login page, click the extension or press ⇧⌘U, then click a login. It fills the username, the password or the one-time code, whichever the page asks for. You send the form yourself. **New login** saves one for the page you are on; leave the password empty to get a random one. If another extension already uses ⇧⌘U, set a shortcut at `chrome://extensions/shortcuts`.
 
-After an update of SSH Editor, click the reload arrow of the extension at `chrome://extensions`.
+After an update of Kitbag, click the reload arrow of the extension at `chrome://extensions`.
 
 **Next to 1Password or LastPass.** The extension runs only after your click. It adds no icons to web pages, never offers to save, and changes nothing in other password managers.
 
 **Which pages get a login.** A login for `github.com` is offered on `github.com` and pages below it such as `gist.github.com`, never on another site. It isn't offered on pages without `https`, unless you saved the website with `http://`. Parts of a page that come from another site aren't filled.
 
-**What reaches Chrome.** The extension sees titles and usernames for the page you opened it on, and a password only when you click its login. **Copy** goes through SSH Editor, which clears the clipboard after a minute. SSH Editor answers only its own helper, started by the real Google Chrome; other browsers don't work. While Chrome has an update waiting, it may be refused too, until you relaunch Chrome. Chrome itself, and other extensions you allowed on a site, can read what is typed into its pages.
+**What reaches Chrome.** The extension sees titles and usernames for the page you opened it on, and a password only when you click its login. **Copy** goes through Kitbag, which clears the clipboard after a minute. Kitbag answers only its own helper, started by the real Google Chrome; other browsers don't work. While Chrome has an update waiting, it may be refused too, until you relaunch Chrome. Chrome itself, and other extensions you allowed on a site, can read what is typed into its pages.
 
 ## Let AI agents use secrets and servers
 
-**This is experimental, and off until you turn it on.** Agents such as Claude Code and Codex can then run a command with your secrets without being given the values. SSH Editor runs the command, puts the secrets in its environment variables, hides them in the output, and asks you first. Agents can also run commands on your servers, without getting a key.
+**This is experimental, and off until you turn it on.** Agents such as Claude Code and Codex can then run a command with your secrets without being given the values. Kitbag runs the command, puts the secrets in its environment variables, hides them in the output, and asks you first. Agents can also run commands on your servers, without getting a key.
 
 ### Set it up
 
-1. Move SSH Editor to your Applications folder.
+1. Move Kitbag to your Applications folder.
 2. On the **Agents** page, turn on **Let agents ask**. From now on the app stays in the menu bar when you close its window. The icon shows whether the vault is locked.
-3. Next to your agent, click **Copy Setup Command**. Run it once in a terminal, and start the agent again. Other agents that support MCP need this program as a stdio server: `SSH Editor.app/Contents/MacOS/ssheditor-mcp`.
+3. Next to your agent, click **Copy Setup Command**. Run it once in a terminal, and start the agent again. Other agents that support MCP need this program as a stdio server: `Kitbag.app/Contents/MacOS/kitbag-mcp`.
 4. Click **Share a Folder**, **Share a Login** or **Share a Server** and choose one. Agents see nothing until you do.
 
-Codex gives up on a tool after 5 minutes. For longer commands, add `tool_timeout_sec = 900` under `[mcp_servers.ssh-editor]` in `~/.codex/config.toml`.
+Codex gives up on a tool after 5 minutes. For longer commands, add `tool_timeout_sec = 900` under `[mcp_servers.kitbag]` in `~/.codex/config.toml`.
 
 ### What agents can do
 
@@ -213,7 +232,7 @@ The question shows the command, the address, the hosts on the way, and any progr
 
 An agent's command can't answer questions, accept a new host key or open tunnels. Connect once yourself before you share a new server. After 10 minutes the connection is closed, but the server may let the command go on.
 
-A key in the vault normally goes to macOS's `ssh-agent`, where every program of yours can use it, agents included. To prevent that, turn on **Ask before each use** for the key on the **Vault** page. SSH Editor then uses it only for a command, connection test or [built-in terminal](#use-the-built-in-terminal) connection you approved. Other terminals, git and other programs can't use it any more.
+A key in the vault normally goes to macOS's `ssh-agent`, where every program of yours can use it, agents included. To prevent that, turn on **Ask before each use** for the key on the **Vault** page. Kitbag then uses it only for a command, connection test or [built-in terminal](#use-the-built-in-terminal) connection you approved. Other terminals, git and other programs can't use it any more.
 
 The log on the **Agents** page shows what was asked for and what you decided. It is kept for 90 days on this Mac, without values or output.
 
@@ -222,7 +241,7 @@ The log on the **Agents** page shows what was asked for and what you decided. It
 It keeps values out of conversations and stops accidents. It doesn't stop a program that is out to get them:
 
 - **Read the command before you allow it.** It runs outside the agent's own sandbox, and with the secret it can do whatever you could.
-- **Hiding is not perfect.** SSH Editor hides values as they are and in common forms, such as base64. A command can disguise a value in other ways, write it to a file, or send it somewhere. Values shorter than 4 characters aren't hidden.
+- **Hiding is not perfect.** Kitbag hides values as they are and in common forms, such as base64. A command can disguise a value in other ways, write it to a file, or send it somewhere. Values shorter than 4 characters aren't hidden.
 - **What a server prints isn't filtered.** Values are hidden only in commands that run on your Mac with secrets.
 - **Scripts can change.** You approve `./deploy.sh`, not what is in it. Your shell's startup files, such as `~/.zshenv`, also run and also see the secrets.
 - **Programs running as you can look.** While a command runs, other programs of your user can read its environment variables, and could use the key it signs in with.
@@ -235,7 +254,7 @@ Only the encrypted vault file is synced. Your SSH config isn't.
 On the Vault page, click **Set Up…** and choose one:
 
 - **Dropbox or Folder:** any folder that syncs by itself, such as Dropbox or iCloud Drive.
-- **S3 Bucket:** needs the `aws` command (`brew install awscli`) and a profile that works, which you set up with `aws configure`. SSH Editor never sees the credentials. The profile needs `s3:GetObject` and `s3:PutObject` for the file, and `s3:ListBucket` for the bucket. For another service that works like S3, enter its address too. It has to support conditional writes (`If-Match` and `If-None-Match`).
+- **S3 Bucket:** needs the `aws` command (`brew install awscli`) and a profile that works, which you set up with `aws configure`. Kitbag never sees the credentials. The profile needs `s3:GetObject` and `s3:PutObject` for the file, and `s3:ListBucket` for the bucket. For another service that works like S3, enter its address too. It has to support conditional writes (`If-Match` and `If-None-Match`).
 
 **On your other Mac,** open the Vault page and click **Open a Vault From Dropbox or S3…**. Choose the same place and enter the master password.
 
@@ -245,7 +264,7 @@ The vault syncs when you unlock it, when you change it, and when you return to t
 
 ## How the vault is encrypted
 
-- The file is `~/Library/Application Support/SSH Editor/Vault/vault.json`.
+- The file is `~/Library/Application Support/Kitbag/Vault/vault.json`.
 - The master password goes through PBKDF2-HMAC-SHA256 with 1,000,000 rounds and a random salt.
 - The result unlocks a random 256-bit key, which encrypts everything else with AES-256-GCM: key names, private keys, passphrases, public keys, the paths, fields and old versions of secrets, and everything in logins. A file that was changed or damaged is refused.
 - Readable to anyone who has the file: a random vault ID, the file format, the salt, the number of rounds, and when the password was last changed.
@@ -277,7 +296,7 @@ Press ⌘, to open them.
 | ⌘N, ⇧⌘N | New host, new group |
 | ⌘S | Review and save |
 | ⌘Z, ⇧⌘Z | Undo, redo |
-| ⌘O, ⇧⌘O | Connect, open in SSH Editor |
+| ⌘O, ⇧⌘O | Connect, open in Kitbag |
 | ⇧⌘C | Copy the ssh command |
 | ⌘D | Duplicate the host |
 | ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
@@ -292,10 +311,10 @@ Press ⌘, to open them.
 ## If something goes wrong
 
 - **macOS won't open the app.** Go to **System Settings › Privacy & Security** and click **Open Anyway**.
-- **Connect does nothing.** Allow SSH Editor to control your terminal in **System Settings › Privacy & Security › Automation**.
+- **Connect does nothing.** Allow Kitbag to control your terminal in **System Settings › Privacy & Security › Automation**.
 - **"Permission denied" for a host with a vault key.** Unlock the vault. If the panel says its key is in the vault, click **Open Vault**.
-- **The Chrome extension can't reach SSH Editor.** Turn on the switch under **Passwords › Fill in Chrome…**. If you moved the app, open it once from its new place.
+- **The Chrome extension can't reach Kitbag.** Turn on the switch under **Passwords › Fill in Chrome…**. If you moved the app, open it once from its new place.
 - **"Not synced."** The Vault page shows the reason under the sync location. For a folder, check that Dropbox is running.
 - **A save went wrong.** Choose **File › Restore a Backup…**.
 
-To report a problem, [open an issue](https://github.com/ace3/ssh-editor/issues). Remove real host names, addresses and user names first. Never include private keys.
+To report a problem, [open an issue](https://github.com/ace3/kitbag/issues). Remove real host names, addresses and user names first. Never include private keys.

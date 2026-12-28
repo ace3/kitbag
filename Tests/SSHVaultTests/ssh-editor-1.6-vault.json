@@ -1,0 +1,10 @@
+{
+  "format" : 1,
+  "iterations" : 600000,
+  "kdf" : "PBKDF2-HMAC-SHA256",
+  "passwordChanged" : 1798438009177,
+  "salt" : "Nr1A5mFAyoo2lRE/z8vvPjhHCx+rjlsYjYNrZLjnoIE=",
+  "sealed" : "atziiZTc/LRueu1ZzuHGi5eNXo+Yp8zKikGBPTqp5RpQTZkOY20CNisngQ0VwH2GNPouDFBCYLMB1VIvWZogD6/y1FZ0hXbn++EPACyVH1dHyEpuBJliVesZo5EnHTRmpuQ8hdhK+Y2dT9am53AMsiZlBp+lcwBmmd5arrKZc+BOm+ne74mxMwGmVJco42+1I9o2gsxGMP1CXcnvl02T3LxLgWscKkqY7MWDeLax58Hcq4v+cJ8fqIsCu9QGtSWyIbjOBAt9Yspq7Vfb4dt5+KrgPo6gCLV5bIZxednZEcBY3JETl+YkDl8y3Llkm/sljMCj/flShabPGomFpw6zMuE9xd5oeY0bOFCHHBmsN0gfVd0PPGK9qhlahgSxXl+wr4/p9PHvAHSa9UtwbJyoYDYAPJghLO6FSh+KCc32v7QS8AeRUbeWA5uWZO3SRae8yV46cPpGdiNKkd29eCQVSuINt442DJnxtEo3Z36NduXuERN3n4EGhgXlNAcht4aAqaI2cCArqaghA5hM7TR1RvEq5U4ha5ItUFx6UFQqKkOP5cxZjC46LlNIvou/YyxbiKhga4koPig/NG8fTeTGSvbP8IqyEB5QKFbIWw3/9GZmYgEOkmvpW2pZn7hqW/kdGlBQu0Gx5vpzBuC/6Wlci0julx9hfmQgBqtDd8t573JzEu/+X2O/h/Ex0L3f22soNzx4jJUKmTcGokRwvlrw3+xqBm4l1/UF0J70VXGAwnsrkxgN8Ahy12FzjYpzwK4BWLH2PzOr2AlQQWQNy0wn/ZQCIEOAZHItijjgg609Fzy9y/ZmOoe/xhh1RLY2kh8lcld7Xa+0iMc5LQSpvKOr/Vct7nDY4SyDJ8Ibq+lODskjygXeIDXpa9uBfkR2RvftTBs=",
+  "vault" : "69D2C8C5-7787-4FAE-BE50-938D72FB6BAD",
+  "wrappedKey" : "oi+yXRuIg+QLbstuVMKlPVCRiQjQctSfoZuh25qg02L2GPkAkmoMayMBaTzosT21TFO4DEKQDzznT5hT"
+}

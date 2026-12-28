@@ -6,7 +6,7 @@ import SSHVault
 public enum AgentSocket {
     static let maximumLine = 1024 * 1024
 
-    public static func path(home: String) -> String { "\(home)/Library/Application Support/SSH Editor/Agents/app.sock" }
+    public static func path(home: String) -> String { "\(home)/Library/Application Support/Kitbag/Agents/app.sock" }
 
     static func withAddress<Result>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> Result) throws -> Result {
         var address = sockaddr_un()
@@ -72,7 +72,7 @@ public enum AgentSocket {
     }
 
     /// Also when the app doesn't accept the caller.
-    public static let noAnswer = "SSH Editor stopped before it answered."
+    public static let noAnswer = "Kitbag stopped before it answered."
 
     public static func call(_ path: String, client: String, tool: String, arguments: JSONValue) async -> AgentService.Answer {
         let isCancelled = Flag()
@@ -85,7 +85,7 @@ public enum AgentSocket {
 
     private static func callBlocking(_ path: String, _ client: String, _ tool: String, _ arguments: JSONValue, _ isCancelled: Flag) -> AgentService.Answer {
         func problem(_ text: String) -> AgentService.Answer { .init(text: text, isError: true) }
-        let closed = "SSH Editor isn’t running, or agent access is off. Ask the user to open SSH Editor and check its Agents page."
+        let closed = "Kitbag isn’t running, or agent access is off. Ask the user to open Kitbag and check its Agents page."
         guard let descriptor = try? make() else { return problem(closed) }
         defer { close(descriptor) }
         guard (try? withAddress(path) { connect(descriptor, $0, $1) }) == 0 else { return problem(closed) }
@@ -110,7 +110,7 @@ public final class AgentListener: Sendable {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
         let probe = try AgentSocket.make(), isTaken = try AgentSocket.withAddress(path) { connect(probe, $0, $1) } == 0
         close(probe)
-        guard !isTaken else { throw AgentError("Another copy of SSH Editor is already running.") }
+        guard !isTaken else { throw AgentError("Another copy of Kitbag is already running.") }
         unlink(path)
 
         let descriptor = try AgentSocket.make()

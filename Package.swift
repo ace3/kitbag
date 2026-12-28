@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "SSHEditor",
+    name: "Kitbag",
     platforms: [.macOS(.v15)],
     dependencies: [
         // The terminal. An exact version, because it handles what servers send.
@@ -20,17 +20,17 @@ let package = Package(
         // Fills logins in Chrome.
         .target(name: "BrowserAccess", dependencies: ["AgentAccess", "SSHVault"]),
         // Started by Chrome; passes the extension's requests on to the app.
-        .executableTarget(name: "ssheditor-browser", dependencies: ["AgentAccess", "BrowserAccess", "SSHVault"]),
+        .executableTarget(name: "kitbag-browser", dependencies: ["AgentAccess", "BrowserAccess", "SSHVault"]),
         // Started by an agent; passes its requests on to the app.
-        .executableTarget(name: "ssheditor-mcp", dependencies: ["AgentAccess"]),
+        .executableTarget(name: "kitbag-mcp", dependencies: ["AgentAccess"]),
         .executableTarget(
-            name: "SSHEditor",
+            name: "Kitbag",
             dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "SwiftTerm"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
         .testTarget(name: "SSHRuntimeTests", dependencies: ["SSHRuntime", "SSHConfigKit"]),
-        .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"]),
+        .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"], resources: [.copy("ssh-editor-1.6-vault.json")]),
         .testTarget(name: "BrowserAccessTests", dependencies: ["BrowserAccess", "AgentAccess", "SSHVault"]),
         .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHRuntime", "SSHVault"]),
     ]

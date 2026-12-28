@@ -1,0 +1,196 @@
+#if DEBUG
+import AppKit
+
+/// Debug builds only: `KITBAG_SNAPSHOT=/path/to.png` writes the window to an image and quits.
+/// `KITBAG_SHOW` sets it up first, such as `host=web1,tab=file`, `group=work`, `page=doctor` or
+/// `search=web`. `click=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
+/// like the mouse and keyboard, `press=Name` and `field=Name` use the control VoiceOver calls that, `menu=Edit>Redo` picks a menu item, `choose=Off` one of a menu opened by `press`, `wait=1` waits, and the state after each is printed. Add `-appearance light` or `-appearance dark` to choose the look.
+enum WindowSnapshot {
+    static func runIfAsked(_ model: AppModel) {
+        let environment = ProcessInfo.processInfo.environment
+        guard let path = environment["KITBAG_SNAPSHOT"] else { return }
+        Task {
+            while model.inventory == nil, model.loadError == nil { try? await Task.sleep(for: .milliseconds(20)) }
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") {
+                let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
+                switch pair[0] {
+                case "host": model.host(named: pair[1]).map(model.show)
+                case "group": model.spaceID = model.spaces.first { $0.name == pair[1] }?.id
+                case "tab": model.panelTab = PanelTab(rawValue: pair[1]) ?? .settings
+                case "page": model.page = SidebarPage(rawValue: pair[1]) ?? .hosts
+                case "filter": model.filter = pair[1]
+                case "search":
+                    model.searchQuery = pair[1]
+                    model.isSearching = true
+                default: break
+                }
+            }
+            NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                nonisolated(unsafe) let menu = note.object as? NSMenu
+                MainActor.assumeIsolated { openMenu = menu }
+            }
+            // Clicks only reach the front app.
+            if environment["KITBAG_SHOW"]?.contains("click=") == true { NSApp.activate(ignoringOtherApps: true) }
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose="].contains(where: part.hasPrefix) {
+                try? await Task.sleep(for: .milliseconds(220))
+                // A comma in a name is written as a semicolon.
+                await act(String(part).replacing(";", with: ","))
+                try? await Task.sleep(for: .milliseconds(220))
+                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
+            }
+            try? await Task.sleep(for: .seconds(1.2))
+            while model.isCheckingCloudflare { try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .seconds(0.3))
+            guard let view = front?.contentView?.superview,
+                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+            else { exit(1) }
+            view.cacheDisplay(in: view.bounds, to: image)
+            do { try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) } catch { exit(1) }
+            exit(0)
+        }
+    }
+
+    private static var openMenu: NSMenu?
+
+    /// The window, or the sheet, alert or popover over it.
+    private static var front: NSWindow? {
+        // A question from an agent floats over everything.
+        if let question = NSApp.windows.first(where: { $0.isVisible && $0 is ApprovalPanel }) { return question }
+        let main = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.sheetParent == nil }
+        // The Settings window isn't the main scene's.
+        if let settings = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }) { return settings }
+        return NSApp.modalWindow ?? main?.attachedSheet ?? main?.childWindows?.last { $0.isVisible && $0.canBecomeKey } ?? main
+    }
+
+    /// The edited lines, so a test can see exactly what a click did.
+    private static func changes(_ model: AppModel) -> String {
+        guard let draft = model.draft, model.hasChanges else { return "none" }
+        return draft.documents.flatMap { path, document in
+            document.lines.difference(from: draft.base.document(at: path)?.lines ?? []).map { change in
+                switch change {
+                case .insert(_, let line, _): "+" + line.text.trimmingCharacters(in: .whitespaces)
+                case .remove(_, let line, _): "-" + line.text.trimmingCharacters(in: .whitespaces)
+                }
+            }
+        }.joined(separator: " | ")
+    }
+
+    private struct Element {
+        let names: [String], role: String, isEnabled: Bool, frame: CGRect, reference: AXUIElement
+        func press() { AXUIElementPerformAction(reference, kAXPressAction as CFString) }
+    }
+
+    /// Everything VoiceOver can reach, asked the way VoiceOver asks.
+    private static func elements() -> [Element] {
+        func read(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        var found: [Element] = []
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            guard depth < 60 else { return }
+            let names = [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute].compactMap { read(element, $0) as? String }.filter { !$0.isEmpty }
+            var point = CGPoint.zero, size = CGSize.zero
+            if let value = read(element, kAXPositionAttribute) { AXValueGetValue(value as! AXValue, .cgPoint, &point) }
+            if let value = read(element, kAXSizeAttribute) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+            found.append(Element(names: names, role: read(element, kAXRoleAttribute) as? String ?? "", isEnabled: read(element, kAXEnabledAttribute) as? Bool ?? true,
+                                 frame: CGRect(origin: point, size: size), reference: element))
+            for child in read(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] { walk(child, depth + 1) }
+        }
+        let app = AXUIElementCreateApplication(getpid())
+        AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        for window in read(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] { walk(window, 0) }
+        return found
+    }
+
+    private static func act(_ step: String) async {
+        guard let window = front else { return }
+        window.makeKeyAndOrderFront(nil)
+        var step = step
+        var value = step.split(separator: "=", maxSplits: 1)[1]
+        if step.hasPrefix("wait=") { return }
+        if step.hasPrefix("menu=") {
+            let path = value.split(separator: ">").map(String.init)
+            guard let menu = NSApp.mainMenu?.item(withTitle: path[0])?.submenu else { return print("  not found: \(value)") }
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.update()
+            guard let index = menu.items.firstIndex(where: { $0.title.hasPrefix(path[1]) && $0.isEnabled }) else { return print("  not available: \(value)") }
+            menu.performActionForItem(at: index)
+            return
+        }
+        if step.hasPrefix("import=") { return await KitbagApp.model.vault.importLogins(URL(fileURLWithPath: String(step.dropFirst(7)))) }
+        if step.hasPrefix("screen=") {
+            let text = KitbagApp.model.terminals.selected?.screen.text ?? "none"
+            print("  window: \(window.windowNumber)")
+            fflush(stdout)
+            print("  screen: " + text.split(separator: "\n").map { $0.replacingOccurrences(of: "\0", with: " ").trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ⏎ "))
+            return
+        }
+        if step.hasPrefix("names=") {
+            print("  names: " + elements().filter { !$0.names.isEmpty }.map { "\($0.role.dropFirst(2)):\($0.names.joined(separator: "/"))\($0.isEnabled ? "" : " (off)")" }.joined(separator: " | "))
+            return
+        }
+        if step.hasPrefix("choose=") {
+            guard let menu = openMenu else { return print("  no menu is open") }
+            func find(_ path: ArraySlice<String>, in menu: NSMenu) -> (NSMenu, Int)? {
+                menu.delegate?.menuNeedsUpdate?(menu)
+                menu.update()
+                guard let index = menu.items.firstIndex(where: { $0.title == path.first }) else { return nil }
+                return path.count == 1 ? (menu, index) : menu.items[index].submenu.flatMap { find(path.dropFirst(), in: $0) }
+            }
+            let found = find(value.split(separator: ">").map(String.init)[...], in: menu)
+            menu.cancelTrackingWithoutAnimation()
+            guard let found, found.0.items[found.1].isEnabled else { return print("  not available: \(value) in \(menu.items.map(\.title))") }
+            found.0.performActionForItem(at: found.1)
+            return
+        }
+        if step.hasPrefix("press=") || step.hasPrefix("field=") {
+            let isField = step.hasPrefix("field="), name = String(value)
+            guard let element = elements().last(where: { $0.names.contains(name) && $0.isEnabled && (isField ? $0.role == kAXTextFieldRole || $0.role == kAXTextAreaRole : $0.role != kAXStaticTextRole) }) else {
+                print("  not found: \(value)")
+                return
+            }
+            if !isField, element.role != kAXPopUpButtonRole {
+                // A press that opens a menu doesn't return until the menu closes.
+                DispatchQueue.main.async { element.press() }
+                return
+            }
+            // A click only puts the cursor in a text view when the app is in front.
+            if element.role == kAXTextAreaRole {
+                AXUIElementSetAttributeValue(element.reference, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                return
+            }
+            // Screen points are counted from the top left of the first screen.
+            let frame = element.frame, top = (NSScreen.screens.first?.frame.maxY ?? 0) - window.frame.maxY
+            step = "click="
+            value = "\(frame.midX - window.frame.minX):\(frame.midY - top)"
+        }
+        if step.hasPrefix("click=") {
+            let window = front ?? window
+            let point = value.split(separator: ":").compactMap { Double($0) }
+            let location = NSPoint(x: point[0], y: window.frame.height - point[1])
+            func post(_ type: NSEvent.EventType, _ delay: Double) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                       context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0).map { NSApp.postEvent($0, atStart: false) }
+                }
+            }
+            post(.leftMouseDown, 0)
+            post(.leftMouseUp, 0.05)
+            return
+        }
+        let named: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
+            "down": ("\u{F701}", 125, [.function, .numericPad]), "up": ("\u{F700}", 126, [.function, .numericPad]),
+            "return": ("\r", 36, []), "escape": ("\u{1B}", 53, []), "cmd-k": ("k", 40, .command), "cmd-2": ("2", 19, .command), "group-1": ("1", 18, [.command, .option]), "sidebar": ("s", 1, [.command, .control]),
+            "cmd-s": ("s", 1, .command), "cmd-n": ("n", 45, .command), "cmd-z": ("z", 6, .command), "cmd-shift-z": ("Z", 6, [.command, .shift]), "cmd-a": ("a", 0, .command),
+            "cmd-d": ("d", 2, .command), "cmd-w": ("w", 13, .command), "tab": ("\t", 48, []), "delete": ("\u{7F}", 51, []), "space": (" ", 49, []),
+        ]
+        for (characters, code, flags) in named[String(value)].map({ [$0] }) ?? value.map({ (String($0), 0, []) }) {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                 context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code).map { NSApp.postEvent($0, atStart: false) }
+            }
+        }
+    }
+}
+#endif

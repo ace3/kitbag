@@ -1,0 +1,33 @@
+import SwiftUI
+
+/// Shows at a glance whether the vault is open.
+struct MenuBarIcon: View {
+    let vault: VaultModel
+
+    var body: some View {
+        let isOpen = vault.phase == .unlocked
+        Image(systemName: isOpen ? "lock.open" : "lock").accessibilityLabel(isOpen ? "Kitbag, vault unlocked" : "Kitbag, vault locked")
+    }
+}
+
+struct MenuBarMenu: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.vault.phase == .unlocked {
+            Button("Lock the Vault") { model.vault.leaveDraft(orShow: { open(.secrets) }) { model.vault.leaveLogin(orShow: { open(.logins) }) { Task { await model.vault.lock() } } } }
+        } else {
+            Button("Unlock the Vault…") { open(.vault) }
+        }
+        Divider()
+        Button("Open Kitbag") { model.openWindow() }
+        Button("Agents…") { open(.agents) }
+        Divider()
+        Button("Quit Kitbag") { NSApp.terminate(nil) }
+    }
+
+    private func open(_ page: SidebarPage) {
+        model.openWindow()
+        model.page = page
+    }
+}

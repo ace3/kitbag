@@ -12,7 +12,7 @@ public enum TerminalApp: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .iTerm: "iTerm"
         case .terminal: "Terminal"
-        case .builtIn: "SSH Editor"
+        case .builtIn: "Kitbag"
         }
     }
 

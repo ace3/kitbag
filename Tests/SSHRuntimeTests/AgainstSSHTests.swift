@@ -15,7 +15,7 @@ struct SeededRandom: RandomNumberGenerator {
 }
 
 final class Folder {
-    let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "ssheditor-ssh-\(UUID().uuidString)")
+    let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "kitbag-ssh-\(UUID().uuidString)")
     init() throws { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: url) }
     func write(_ text: String, _ name: String) throws -> String {

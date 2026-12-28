@@ -45,7 +45,7 @@ public final class PrivateAgent: Sendable {
     private let line: FileHandle
 
     public init(with keys: [VaultItem], lifetime: Duration) async throws {
-        folder = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString.prefix(8))")
+        folder = FileManager.default.temporaryDirectory.appending(path: "kitbag-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         socket = folder.appending(path: "agent").path
         let process = Process(), pipe = Pipe()

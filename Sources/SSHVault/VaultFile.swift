@@ -50,6 +50,7 @@ struct VaultFile: Codable, Equatable, Sendable {
     var sealed: Data
 
     /// Tied to the encrypted parts, so nobody can swap these values without the vault key.
+    /// It starts with the app's old name for good: with another one, no vault would open any more.
     private var openHeader: String { "SSHEditorVault|\(format)|\(vault.uuidString)|\(kdf)|\(iterations)|\(salt.base64EncodedString())|\(passwordChanged)" }
     var keyHeader: Data { Data("key|\(openHeader)".utf8) }
     var itemsHeader: Data { Data("items|\(openHeader)|\(wrappedKey.base64EncodedString())".utf8) }

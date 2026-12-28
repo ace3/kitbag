@@ -13,8 +13,12 @@ struct BucketSheet: View {
     @ViewState private var keyID = ""
     @ViewState private var secret = ""
     @ViewState private var problem: String?
+    /// Everything that decides whether signing in works.
+    private struct Attempt: Equatable { let bucket: Bucket, keyID: String, secret: String }
     /// The settings that didn't work, which the user may want anyway.
-    @ViewState private var failed: Bucket?
+    @ViewState private var failed: Attempt?
+    /// Those that did.
+    @ViewState private var worked: Attempt?
     @ViewState private var work: Task<Void, Never>?
     @ViewState private var isAskingToUpgrade = false
 
@@ -27,11 +31,19 @@ struct BucketSheet: View {
 
     private var hasSavedKey: Bool { bucket.secret != nil }
     private var hasNewKey: Bool { !keyID.isEmpty && !secret.isEmpty }
+    private var usesSavedKey: Bool { hasSavedKey && keyID.isEmpty && secret.isEmpty }
     private var canSave: Bool {
         guard S3Store.program != nil, work == nil, !cleaned.name.isEmpty else { return false }
         if signIn == .profile { return true }
-        return model.vault.phase == .unlocked && (hasNewKey || (hasSavedKey && keyID.isEmpty && secret.isEmpty))
+        return model.vault.phase == .unlocked && (hasNewKey || usesSavedKey)
     }
+    /// A key that was only typed needs no vault yet.
+    private var canTest: Bool {
+        guard S3Store.program != nil, work == nil else { return false }
+        return signIn == .profile || hasNewKey || (usesSavedKey && model.vault.phase == .unlocked)
+    }
+    private var attempt: Attempt { Attempt(bucket: cleaned, keyID: keyID, secret: secret) }
+    private var keys: S3Keys? { signIn == .key && hasNewKey ? S3Keys(id: keyID.trimmingCharacters(in: .whitespacesAndNewlines), secret: secret.trimmingCharacters(in: .whitespacesAndNewlines)) : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -68,14 +80,18 @@ struct BucketSheet: View {
             }
             Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let problem { Label(problem, systemImage: "exclamationmark.triangle").font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            if work == nil, worked == attempt {
+                Label { Text(cleaned.account.bucket.isEmpty ? "It works. Kitbag can list the buckets." : "It works. Kitbag can list the files in “\(cleaned.account.bucket)”.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }.font(.callout)
+            }
             HStack {
+                Button("Test", action: test).disabled(!canTest).help("Signs in and looks, without changing or saving anything")
                 if work != nil {
                     ProgressView().controlSize(.small)
                     Text("Trying it").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
-                Button(failed == cleaned ? (isNew ? "Add Anyway" : "Save Anyway") : (isNew ? "Add" : "Save"), action: save).keyboardShortcut(.defaultAction).disabled(!canSave)
+                Button(failed == attempt ? (isNew ? "Add Anyway" : "Save Anyway") : (isNew ? "Add" : "Save"), action: save).keyboardShortcut(.defaultAction).disabled(!canSave)
             }
         }
         .padding(20)
@@ -120,23 +136,37 @@ struct BucketSheet: View {
         model.files.bucketDraft = nil
     }
 
+    private func test() {
+        problem = nil
+        work = Task {
+            defer { work = nil }
+            _ = await check()
+        }
+    }
+
+    /// Only looks. Keeps the answer for these settings.
+    private func check() async -> Bool {
+        let tried = attempt
+        (failed, worked) = (nil, nil)
+        do { try await model.openBucket(tried.bucket, keys: keys).check() } catch {
+            if !Task.isCancelled { (problem, failed) = (FilesModel.explain(error, .bucket(tried.bucket)), tried) }
+            return false
+        }
+        if !Task.isCancelled { worked = tried }
+        return true
+    }
+
     private func save() {
         if signIn == .key, hasNewKey, !model.vault.holdsSecrets { isAskingToUpgrade = true } else { tryAndKeep() }
     }
 
     private func tryAndKeep() {
         var new = cleaned
-        let keys = signIn == .key && hasNewKey ? S3Keys(id: keyID.trimmingCharacters(in: .whitespacesAndNewlines), secret: secret.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
-        let skipsCheck = failed == new
+        let keys = keys, skipsCheck = [failed, worked].contains(attempt)
         problem = nil
         work = Task {
             defer { work = nil }
-            if !skipsCheck {
-                do { try await model.openBucket(new, keys: keys).check() } catch {
-                    if !Task.isCancelled { (problem, failed) = (FilesModel.explain(error, .bucket(new)), new) }
-                    return
-                }
-            }
+            if !skipsCheck { guard await check() else { return } }
             guard !Task.isCancelled else { return }
             if let keys {
                 guard let id = await model.vault.saveKeys(keys, for: new.name, in: new.secret) else { return problem = "The access key couldn’t be saved in the vault." }

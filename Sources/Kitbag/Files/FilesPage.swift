@@ -50,7 +50,7 @@ private struct PaneView: View {
                 Button("Copy to the \(isRight ? "left" : "right")", systemImage: isRight ? "arrow.left" : "arrow.right") { files.copySelection(from: pane) }
                     .labelStyle(.iconOnly)
                     .glassButton(circle: true)
-                    .disabled(pane.selection.isEmpty || !files.other(pane).isOpen)
+                    .disabled(pane.selected.isEmpty || !files.other(pane).isOpen)
                     .help("Copy the selection to \(files.other(pane).spot?.title ?? "the other side")")
                 Menu { paneActions } label: { Label("More on the \(side)", systemImage: "ellipsis").labelStyle(.iconOnly) }
                     .glassMenu(circle: true)
@@ -58,10 +58,15 @@ private struct PaneView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
             HStack(spacing: 6) {
+                Group {
+                    Button("Back on the \(side)", systemImage: "chevron.left") { files.goBack(pane) }.disabled(pane.back.isEmpty || !pane.isOpen).help("Back (⌘[)")
+                    Button("Forward on the \(side)", systemImage: "chevron.right") { files.goForward(pane) }.disabled(pane.forward.isEmpty || !pane.isOpen).help("Forward (⌘])")
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
                 Button("Enclosing folder on the \(side)", systemImage: "chevron.up") { files.goUp(pane) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .disabled(!pane.isOpen || pane.path == "/")
-                    .help("Enclosing folder")
+                    .disabled(!pane.canGoUp)
+                    .help("Enclosing folder (⌘↑)")
                 TextField("Folder on the \(side)", text: $address, prompt: Text("Folder"))
                     .textFieldStyle(.plain)
                     .font(.callout.monospaced())
@@ -75,6 +80,7 @@ private struct PaneView: View {
             content
         }
         .onChange(of: pane.path, initial: true) { address = pane.path }
+        .onChange(of: pane.selection) { if !pane.selection.isEmpty { files.usedRight = isRight } }
         // Typing a folder that doesn't open must not leave its name here.
         .onChange(of: pane.isLoading) { if !pane.isLoading { address = pane.path } }
     }
@@ -110,10 +116,11 @@ private struct PaneView: View {
         Table(of: FileEntry.self, selection: $pane.selection, sortOrder: $pane.order) {
             TableColumn("Name", value: \.name, comparator: .localizedStandard) { entry in
                 HStack(spacing: 6) {
-                    Image(systemName: entry.symbol).foregroundStyle(entry.opensAsFolder ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 16)
+                    Image(systemName: entry == FilePane.up ? "arrow.turn.left.up" : entry.symbol).foregroundStyle(entry.opensAsFolder ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 16)
                     Text(entry.name).lineLimit(1).truncationMode(.middle)
                 }
-                .help(entry.name)
+                .help(entry == FilePane.up ? "Go up to \(FilePath.parent(pane.path))" : entry.name)
+                .accessibilityLabel(entry == FilePane.up ? "Enclosing folder" : entry.name)
             }
             .width(min: 90, ideal: 130)
             TableColumn("Size", value: \.size) { entry in
@@ -127,12 +134,13 @@ private struct PaneView: View {
             TableColumn("Permissions", value: \.modeText) { Text($0.modeText).font(.caption.monospaced()).foregroundStyle(.secondary) }
                 .width(min: 70, ideal: 70, max: 90)
         } rows: {
+            if pane.canGoUp { TableRow(FilePane.up) }
             ForEach(pane.shown) { entry in
                 TableRow(entry).itemProvider { provider(entry) }
             }
         }
         .contextMenu(forSelectionType: String.self) { names in rowActions(names) } primaryAction: { names in
-            if let entry = pane.shown.first(where: { names.contains($0.name) }) { files.openEntry(entry, in: pane) }
+            if names == [FilePane.up.name] { files.goUp(pane) } else if let entry = pane.shown.first(where: { names.contains($0.name) }) { files.openEntry(entry, in: pane) }
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .onDeleteCommand { files.delete(pane.selected, in: pane) }

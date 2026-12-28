@@ -37,7 +37,14 @@ final class FilePane {
     fileprivate(set) var problem: String?
     var showsHidden = false { didSet { arrange() } }
     var order = [KeyPathComparator(\FileEntry.name, comparator: .localizedStandard)] { didSet { arrange() } }
+    /// The folders shown before this one, and those that Back left.
+    fileprivate(set) var back: [String] = []
+    fileprivate(set) var forward: [String] = []
     @ObservationIgnored fileprivate var loading: Task<Void, Never>?
+
+    /// The first row of every folder that is in another one. It leads there and is never copied or deleted.
+    static let up = FileEntry(name: "..", kind: .folder)
+    var canGoUp: Bool { isOpen && path != "/" }
 
     var selected: [FileEntry] { shown.filter { selection.contains($0.name) } }
     /// Ready to take files.
@@ -79,6 +86,9 @@ final class FilesModel {
     }
 
     let left = FilePane(), right = FilePane()
+    /// The side that was used last, for the menu.
+    @ObservationIgnored var usedRight = false
+    var active: FilePane { usedRight ? right : left }
     private(set) var transfers: [FileTransfer] = []
     private(set) var edits: [FileEdit] = []
     private(set) var questions: [Question] = []
@@ -211,16 +221,29 @@ final class FilesModel {
     func open(_ spot: FileSpot, in pane: FilePane) {
         pane.loading?.cancel()
         (pane.spot, pane.path, pane.entries, pane.selection, pane.problem) = (spot, "", [], [], nil)
+        (pane.back, pane.forward) = ([], [])
         go(to: nil, in: pane)
         closeUnused()
     }
 
     func reload(_ pane: FilePane) { go(to: pane.path.isEmpty ? nil : pane.path, in: pane) }
-    func goUp(_ pane: FilePane) { go(to: FilePath.parent(pane.path), in: pane, selecting: FilePath.name(pane.path)) }
+    func goUp(_ pane: FilePane) { if pane.canGoUp { go(to: FilePath.parent(pane.path), in: pane, selecting: FilePath.name(pane.path)) } }
+    func goBack(_ pane: FilePane) { if let last = pane.back.last { go(to: last, in: pane, selecting: Self.step(from: pane.path, to: last), as: .back) } }
+    func goForward(_ pane: FilePane) { if let last = pane.forward.last { go(to: last, in: pane, as: .forward) } }
+
+    private enum Move { case new, back, forward }
+    /// The folder on the way down again, to find it in the list.
+    private static func step(from path: String, to folder: String) -> String? {
+        let start = folder == "/" ? "/" : folder + "/"
+        return path.hasPrefix(start) ? path.dropFirst(start.count).split(separator: "/").first.map(String.init) : nil
+    }
 
     /// `nil` is the home folder.
-    func go(to folder: String?, in pane: FilePane, selecting name: String? = nil) {
+    func go(to folder: String?, in pane: FilePane, selecting name: String? = nil) { go(to: folder, in: pane, selecting: name, as: .new) }
+
+    private func go(to folder: String?, in pane: FilePane, selecting name: String? = nil, as move: Move) {
         guard let spot = pane.spot else { return }
+        usedRight = pane === right
         pane.loading?.cancel()
         pane.isLoading = true
         pane.loading = Task {
@@ -234,6 +257,13 @@ final class FilesModel {
                 let entries = try await place.list(path)
                 guard !Task.isCancelled else { return }
                 let isSame = pane.path == path
+                if !isSame, !pane.path.isEmpty {
+                    switch move {
+                    case .new: (pane.back, pane.forward) = (pane.back + [pane.path], [])
+                    case .back: pane.back.removeLast(); pane.forward.append(pane.path)
+                    case .forward: pane.forward.removeLast(); pane.back.append(pane.path)
+                    }
+                }
                 (pane.path, pane.problem) = (path, nil)
                 if !isSame { pane.selection = [] }
                 pane.entries = entries

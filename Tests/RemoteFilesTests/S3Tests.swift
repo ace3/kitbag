@@ -127,6 +127,28 @@ private final class FakeS3: Sendable {
         #expect(await down.problems.isEmpty)
     }
 
+    @Test func syncsBothWays() async throws {
+        let folder = try Folder(), s3 = try FakeS3(), place = s3.place(ledger: folder["uploads"])
+        try FileManager.default.createDirectory(atPath: folder["a/sub"], withIntermediateDirectories: true)
+        try folder.write(Data("1".utf8), "a/one"); try folder.write(Data("2".utf8), "a/sub/two")
+        try await put(folder, place, ["/site/one", "/site/old", "/site/logs/keep.log"])
+        func sync(_ from: String, _ source: any FilePlace, _ to: String, _ target: any FilePlace) async throws -> [String] {
+            let preview = try await FileSync.compare(from, in: source, with: to, in: target, deleting: true, leavingOut: ["*.log"])
+            let copy = FileSync.copy(preview, preview.items, from: from, to: to, isMac: false)
+            try await copy.run((source, target), replacing: true)
+            #expect(await copy.problems.isEmpty)
+            return preview.items.map { "\($0.action) \($0.path)" }
+        }
+        #expect(try await sync(folder["a"], mac, "/site", place) == ["change one", "add sub/two", "delete old"])
+        #expect(try await sync(folder["a"], mac, "/site", place).isEmpty)
+        #expect(try await place.tree("/site")?.entries.keys.sorted() == ["logs", "logs/keep.log", "one", "sub", "sub/two"])
+        #expect(try await sync("/site", place, folder["b"], mac) == ["add one", "add sub/two"])
+        #expect(try await sync("/site", place, folder["b"], mac).isEmpty)
+        #expect(folder.data("b/sub/two") == Data("2".utf8))
+        // A mistyped folder of a bucket isn't an empty one.
+        await #expect(throws: FileError.self) { try await sync("/siet", place, folder["b"], mac) }
+    }
+
     @Test func problemsHaveNames() async throws {
         let folder = try Folder(), s3 = try FakeS3(), ledger = folder["uploads"]
         await #expect(throws: FileError.self) { try await s3.place("missing", ledger: ledger).check() }

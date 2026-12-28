@@ -133,6 +133,9 @@ public final class FileCopy: Sendable {
         }
     }
 
+    /// Whether a name is one of these temporary ones.
+    static func isPart(_ name: String) -> Bool { name.hasPrefix(".") && name.wholeMatch(of: #/.*\.kitbag-[0-9a-f]{16}/#) != nil }
+
     static func canGoOn(after error: Error) -> Bool {
         if case .disconnected? = error as? FileError { return true }
         return error is CancellationError || Task.isCancelled

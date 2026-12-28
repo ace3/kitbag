@@ -168,6 +168,15 @@ public final class S3Place: ObjectPlace {
         return true
     }
 
+    /// Many at once. For a folder, only the empty object that some consoles make for it.
+    func delete(_ items: [(path: String, isFolder: Bool)]) async throws {
+        let objects = try items.map { item in
+            let (bucket, key) = try object(item.path)
+            return (bucket: bucket, key: key + (item.isFolder ? "/" : ""))
+        }
+        for (bucket, objects) in Dictionary(grouping: objects, by: \.bucket) { try await delete(objects.map(\.key), in: bucket) }
+    }
+
     private func delete(_ keys: [String], in bucket: String) async throws {
         struct Request: Encodable { struct Object: Encodable { let Key: String }; let Objects: [Object]; let Quiet = true }
         struct Answer: Decodable { struct Failure: Decodable { let Key: String?, Code: String?, Message: String? }; let Errors: [Failure]? }

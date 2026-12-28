@@ -15,6 +15,7 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 - **S3 buckets.** The same page opens buckets on Amazon S3, and on services that work like it. Use a profile of the `aws` command, or keep the access key in the vault. Large uploads can go on after a break, and a file can get a link that runs out.
 - **Folder sync.** Make a folder on a Mac, server or bucket like another one. You see every copy, replacement and deletion first, and can leave out any of them.
 - **Snippets.** Keep commands and code as Markdown files in a folder you choose, with tags, search and colors. Put one at the prompt of an open terminal with a click, after filling in the parts that change. Imports from SnippetsLab.
+- **Calculator.** Type sums as notes, with the answer next to each line: names, totals, percentages, and `prev` for the line above. Sheets are text files in a folder you choose, and a shortcut opens a small calculator over any app.
 - **Google Cloud machines.** Pick one from the list of your installed `gcloud`, and it becomes an ordinary host, also through Google's tunnel.
 - **Encrypted key vault.** Private keys live in one encrypted file. Unlocking it lends them to macOS's `ssh-agent`, so they work in every program. It can sync through Dropbox, iCloud Drive or an S3 bucket.
 - **Secrets.** The same vault keeps passwords, tokens and other values as JSON, at paths such as `myapp/staging/db`, with their last 10 versions. It imports `.env` files, JSON, and what HashiCorp Vault's `vault kv get -format=json` prints.
@@ -42,7 +43,7 @@ shasum -a 256 -c Kitbag.zip.sha256
 
 ## Guide
 
-**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the terminal, files, snippets, the key vault, secrets, passwords, AI agents and sync.
+**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the terminal, files, snippets, the calculator, the key vault, secrets, passwords, AI agents and sync.
 
 ## Privacy
 

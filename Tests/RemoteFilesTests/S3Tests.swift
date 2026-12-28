@@ -51,6 +51,12 @@ private final class FakeS3: Sendable {
         #expect(try await all.list("/photos/a b/c").map(\.name).sorted() == ["d", "e"])
         await #expect(throws: FileError.self) { try await all.deleteFile("/photos") }
         await #expect(throws: FileError.self) { try await all.makeFolder("/new") }
+        // An empty folder, which is an object of its own.
+        try await all.makeFolder("/other/fresh")
+        #expect(try await all.list("/other").contains { $0.name == "fresh" && $0.kind == .folder })
+        #expect(try await all.list("/other/fresh").isEmpty)
+        try await FileTree.delete("/other/fresh", in: all)
+        #expect(try await !all.list("/other").contains { $0.name == "fresh" })
     }
 
     /// 20 MB is three pieces, 5 bytes and none are one.

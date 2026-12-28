@@ -204,7 +204,7 @@ All of these need no key and returned an IDR rate when checked.
 
 ## Not verified
 
-- Google Drive and Dropbox with a real account. The tests run the real `rclone` with a folder of the Mac in place of the drive.
+- Copying, changing and deleting files in a real Google Drive or Dropbox. The tests run the real `rclone` with a folder of the Mac in place of the drive. Looking around in a real Google Drive works. With the shared client ID, Google refused some of the requests (`rateLimitExceeded`), which 1.14 gave up on after three tries.
 - Any mount. `rclone nfsmount`, WebDAV, macFUSE and FUSE-T were not run on macOS 15 or 26.
 - Whether an ad hoc signed File Provider extension loads. Apple's documents neither promise nor rule it out.
 - Apple forum threads about FSKit and free accounts could not be opened. The FSKit conclusion rests on the capability table and TN3125.

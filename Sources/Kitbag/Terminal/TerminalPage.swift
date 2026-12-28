@@ -9,33 +9,57 @@ struct TerminalPage: View {
         let terminals = model.terminals
         if let session = terminals.selected {
             VStack(spacing: 0) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 4) {
-                        ForEach(terminals.sessions) { TerminalTab(session: $0, isSelected: $0.id == session.id, terminals: terminals) }
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 4) {
+                            ForEach(terminals.sessions) { TerminalTab(session: $0, isSelected: $0.id == session.id, terminals: terminals) }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .scrollIndicators(.never)
+                    NewLocalTabButton(model: model).padding(.trailing, 8)
+                    SnippetPickerButton(model: model, session: session).controlSize(.small).padding(.trailing, 12)
                 }
-                .scrollIndicators(.never)
                 Divider()
                 TerminalArea(screen: session.screen)
                     .id(session.screenID)
                     .padding(8)
                     .background(Color(nsColor: .textBackgroundColor))
+                if session.phase == .running, let waiting = session.waiting { WaitingBar(session: session, waiting: waiting) }
                 if case .ended(let code) = session.phase { EndedBar(model: model, session: session, code: code) }
+            }
+            .task {
+                while !Task.isCancelled {
+                    terminals.updatePlaces()
+                    try? await Task.sleep(for: .seconds(1))
+                }
             }
         } else {
             ContentUnavailableView {
-                Label("No Open Connections", systemImage: "apple.terminal")
+                Label("No Open Terminals", systemImage: "apple.terminal")
             } description: {
-                Text("Choose “Open in Kitbag” in a host’s menu, or press ⇧⌘O.")
+                Text("Open one on this Mac, or choose “Open in Kitbag” in a host’s menu.")
             } actions: {
+                Button("New Tab on This Mac") { model.openLocalTerminal() }.glassButton(prominent: true)
                 if model.terminalApp != .builtIn {
                     Button("Always Connect Here") { model.terminalApp = .builtIn }.glassButton()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+private struct NewLocalTabButton: View {
+    let model: AppModel
+
+    var body: some View {
+        Button("New Tab on This Mac", systemImage: "plus") { model.openLocalTerminal() }
+            .labelStyle(.iconOnly)
+            .glassButton(circle: true)
+            .controlSize(.small)
+            .help("New tab on this Mac (⌥⌘T)")
     }
 }
 
@@ -50,7 +74,8 @@ private struct TerminalTab: View {
                 HStack(spacing: 6) {
                     Circle().fill(session.phase == .running ? Color.green : Color.secondary).frame(width: 7, height: 7)
                     Text(session.alias).fontWeight(.medium)
-                    if !session.title.isEmpty { Text(session.title).foregroundStyle(.secondary).truncationMode(.middle).frame(maxWidth: 160) }
+                    let detail = session.title.isEmpty ? session.place : session.title
+                    if !detail.isEmpty { Text(detail).foregroundStyle(.secondary).truncationMode(.middle).frame(maxWidth: 160) }
                 }
                 .contentShape(Rectangle())
             }
@@ -72,6 +97,33 @@ private struct TerminalTab: View {
     }
 }
 
+/// The app can't tell a prompt from a question for a password, so the user says when.
+private struct WaitingBar: View {
+    let session: TerminalSession
+    let waiting: TerminalSession.Waiting
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                Image(systemName: SidebarPage.snippets.symbol).foregroundStyle(.secondary)
+                Text("“\(waiting.title)” goes in when you see the prompt.").lineLimit(1)
+                Spacer()
+                Button("Don’t Send") { session.waiting = nil }.glassButton()
+                Button(waiting.runs ? "Send and Run" : "Send") {
+                    session.waiting = nil
+                    session.screen.insert(waiting.code, runs: waiting.runs)
+                    session.screen.focus()
+                }
+                .glassButton(prominent: true)
+            }
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+}
+
 private struct EndedBar: View {
     let model: AppModel
     let session: TerminalSession
@@ -83,10 +135,10 @@ private struct EndedBar: View {
             HStack(spacing: 10) {
                 Image(systemName: "bolt.horizontal.circle").foregroundStyle(.secondary)
                 // ssh itself ends with 255, everything else is from the server.
-                Text(code == nil || code == 255 ? "The connection ended." : "The session ended with exit code \(code!).")
+                Text(session.isLocal ? "The shell ended." : code == nil || code == 255 ? "The connection ended." : "The session ended with exit code \(code!).")
                 Spacer()
                 Button("Close") { model.terminals.close(session) }.glassButton()
-                Button("Reconnect") { model.openTerminal(session.alias, in: session) }.glassButton(prominent: true)
+                Button(session.isLocal ? "Open Again" : "Reconnect") { model.openAgain(session) }.glassButton(prominent: true)
             }
             .font(.callout)
             .padding(.horizontal, 16)

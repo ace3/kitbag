@@ -10,6 +10,7 @@
 - [Copy and edit files on a server](#copy-and-edit-files-on-a-server)
 - [Open an S3 bucket](#open-an-s3-bucket)
 - [Sync two folders](#sync-two-folders)
+- [Keep commands and code as snippets](#keep-commands-and-code-as-snippets)
 - [Add a Google Cloud machine](#add-a-google-cloud-machine)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
@@ -103,6 +104,10 @@ Choose **Open in Kitbag** in a host's **…** menu, or press ⇧⌘O. The connec
 
 It runs the same `ssh` with the same config, so routes, keys and questions such as a new host key work as in any terminal. Connections stay open while you use other pages. Quitting closes them.
 
+**Tabs on this Mac.** Click **+** above the terminal, or press ⌥⌘T, for a tab with your own shell. It starts in the folder of the open tab if that one is on this Mac too. ⌘T opens another tab like the one you see. The tab shows its folder and the program that runs in it, and closing asks first only while one does. When a program there wants to reach something that macOS protects, such as your Documents folder, macOS asks for Kitbag.
+
+**Snippets.** Click **Snippets** above the terminal, or press ⇧⌘K, to put a saved command at the prompt. See [snippets](#keep-commands-and-code-as-snippets).
+
 **Keep a session with tmux or screen.** In the host's settings, set **Keep the session in** to `tmux` or `screen` and give the session a name. Connecting then joins that session, or starts it. If the connection drops, click **Reconnect** and go on where you were. The program has to be installed on the server. This is a setting of Kitbag, not part of your SSH config.
 
 **Keys that ask before each use** work here, after Touch ID. For such a connection, agent forwarding and shared connections are off, so nothing else can use the key.
@@ -175,6 +180,29 @@ A sync makes one folder like the other, in one direction. It works between this 
 - If the first folder is empty, a sync with deleting stops, because that is usually a wrong folder or a disk that isn't connected.
 - Links to folders, and folders you may not open, are left alone on both sides.
 - On this Mac, deleted files go to the Trash.
+
+## Keep commands and code as snippets
+
+The **Snippets** page (⌥⌘S) keeps commands and code in a folder you choose. Each snippet is one Markdown file, and folders on the page are folders on the disk. You can edit them in any other app, keep them in git, or put the folder in Dropbox or iCloud Drive.
+
+**They aren't encrypted.** Passwords and tokens belong on the [Secrets](#keep-secrets-in-the-vault) page.
+
+![A snippet with two parts](images/snippets.png)
+
+- **Changes are saved as you type.** If another app changes the same file meanwhile, both versions are kept, yours with a number after its name.
+- **Parts:** a snippet can have several blocks of code, each with a title, a note and a language. Choose **Add Part** in the **…** menu.
+- **Find:** the filter looks at titles, tags, notes and code. `#nginx` shows only snippets with that tag. ⌘K finds snippets too.
+- **…** next to the title also pins a snippet to the top, moves it to another folder, duplicates it, or moves it to the Trash.
+
+**Use one in a terminal.** On the **Terminal** page, click **Snippets**, type a few letters and press Return. The command appears at the prompt, and you press Return to run it. ⌘Return, or the play button, runs it right away. From the Snippets page, **Send to Terminal…** does the same for any open tab, or opens a new one first.
+
+**Parts that change.** Write `{{name}}` where something should be filled in, or `{{port:8080}}` to suggest a value. The app asks for them before it copies or sends the snippet, and shows the result. `{{host}}`, `{{alias}}`, `{{user}}` and `{{port}}` are filled in from the host you send it to. Values go in exactly as typed, without quotes around them. `{{ name }}` with spaces stays as it is, because Helm, Ansible and others use it.
+
+**Several lines.** Most shells hold back pasted lines until you press Return. If one doesn't, each line runs as it arrives, and the app warns you first.
+
+**Import from SnippetsLab.** In SnippetsLab, choose **Library › Export › JSON Document**. Then choose **Import From SnippetsLab…** in the page's **…** menu. Folders, tags, notes, languages and pins come along. Text formatting in notes, attachments, smart groups and what is in its Trash don't.
+
+AI agents can't use this page.
 
 ## Add a Google Cloud machine
 
@@ -384,8 +412,12 @@ Press ⌘, to open them.
 | ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
 | ⌘0 | Passwords |
 | ⌥⌘F | Files |
+| ⌥⌘S | Snippets |
 | ⇧⌘B | Browse the files of the selected host |
-| ⌘T, ⌘W | In the terminal: new tab with the same host, close tab |
+| ⌥⌘T | New terminal tab on this Mac |
+| ⌘T | New tab like the open one, or on this Mac if none is open |
+| ⌘W | In the terminal: close tab |
+| ⇧⌘K | In the terminal: insert a snippet |
 | ⇧⌘[, ⇧⌘] | In the terminal: previous or next tab |
 | ⌘F, ⌘+, ⌘- | In the terminal: find, bigger or smaller text |
 | ⌥⌘1, ⌥⌘2, … | Go to a group |

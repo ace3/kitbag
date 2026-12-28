@@ -94,6 +94,7 @@ struct ContentView: View {
             case .backups: BackupsSheet(model: model)
             }
         }
+        .sheet(item: Bindable(model.snippets).sending) { SendSheet(model: model, sending: $0) }
         .modifier(NamePromptAlert(model: model))
         .modifier(PassphrasePrompt(model: model))
         .modifier(SecretQuestions(vault: model.vault))

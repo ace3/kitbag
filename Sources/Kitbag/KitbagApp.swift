@@ -112,10 +112,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Quit").hasDestructiveAction = true
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
-        if model.terminals.runningCount > 0 {
-            let count = model.terminals.runningCount, alert = NSAlert()
-            alert.messageText = count == 1 ? "A connection is still open" : "\(count) connections are still open"
-            alert.informativeText = "Quitting closes them. Programs you started there may stop, unless tmux or screen keeps them."
+        let busy = model.terminals.busySessions
+        if !busy.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = busy.count == 1 ? "A terminal is still in use" : "\(busy.count) terminals are still in use"
+            alert.informativeText = "Quitting closes \(Set(busy.map { $0.isLocal ? $0.screen.runningProgram ?? $0.alias : $0.alias }).sorted().prefix(5).joined(separator: ", ")). Programs you started there may stop, unless tmux or screen keeps them."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit").hasDestructiveAction = true
             guard alert.runModal() == .alertSecondButtonReturn else {
@@ -132,6 +133,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard alert.runModal() == .alertSecondButtonReturn else {
                 model.openWindow()
                 model.page = .files
+                return .terminateCancel
+            }
+        }
+        if !model.snippets.flush() {
+            let alert = NSAlert()
+            alert.messageText = "A snippet couldn’t be saved"
+            alert.informativeText = model.snippets.open?.problem ?? ""
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                model.openWindow()
+                model.page = .snippets
                 return .terminateCancel
             }
         }
@@ -263,15 +276,19 @@ private struct TerminalMenu: View {
 
     var body: some View {
         let terminals = model.terminals
+        Button(hasSession ? "New Tab Like This One" : "New Tab") { model.openSameTerminal() }.keyboardShortcut("t", modifiers: .command)
+        Button("New Tab on This Mac") { model.openLocalTerminal() }.keyboardShortcut("t", modifiers: [.command, .option])
+        Divider()
         Group {
             Button("Find…") { terminals.selected?.screen.find(.showFindInterface) }.keyboardShortcut("f", modifiers: .command)
             Button("Find Next") { terminals.selected?.screen.find(.nextMatch) }.keyboardShortcut("g", modifiers: .command)
             Button("Find Previous") { terminals.selected?.screen.find(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
             Divider()
+            Button("Insert Snippet…") { if terminals.selected?.phase == .running { terminals.isPickingSnippet = true } }.keyboardShortcut("k", modifiers: [.command, .shift])
+            Divider()
             Button("Bigger Text") { terminals.changeSize(by: 1) }.keyboardShortcut("+", modifiers: .command)
             Button("Smaller Text") { terminals.changeSize(by: -1) }.keyboardShortcut("-", modifiers: .command)
             Divider()
-            Button("New Tab With the Same Host") { terminals.selected.map { model.openTerminal($0.alias) } }.keyboardShortcut("t", modifiers: .command)
             Button("Next Tab") { terminals.selectAdjacent(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
             Button("Previous Tab") { terminals.selectAdjacent(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
         }
@@ -283,11 +300,19 @@ private struct GoMenu: View {
     let model: AppModel
     let spaces: [HostSpace]
 
+    private static func shortcut(_ page: SidebarPage, _ index: Int) -> KeyboardShortcut {
+        switch page {
+        case .files: KeyboardShortcut("f", modifiers: [.command, .option])
+        case .snippets: KeyboardShortcut("s", modifiers: [.command, .option])
+        default: KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command)
+        }
+    }
+
     var body: some View {
         ForEach(Array(SidebarPage.allCases.enumerated()), id: \.element) { index, page in
             Button(page.title) { model.page = page }
                 // The tenth is ⌘0. There are no digits after that.
-                .keyboardShortcut(page == .files ? KeyboardShortcut("f", modifiers: [.command, .option]) : KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command))
+                .keyboardShortcut(Self.shortcut(page, index))
         }
         Divider()
         ForEach(Array(spaces.prefix(9).enumerated()), id: \.element.id) { index, space in

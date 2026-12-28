@@ -244,7 +244,7 @@ private struct SnippetDetail: View {
 }
 
 /// Renames the file once the typing ends.
-private struct EditableTitle: View {
+struct EditableTitle: View {
     let title: String
     let rename: (String) -> Bool
     @ViewState private var text = ""

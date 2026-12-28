@@ -193,7 +193,7 @@ All of these need no key and returned an IDR rate when checked.
 - No paid Apple Developer account. A Finder disk is at most a later experiment with `rclone nfsmount`.
 - Google Drive and Dropbox only through an `rclone` that the user installs. FTP and WebDAV stay out.
 - The calculator starts without currency, units, dates and time zones, so it needs no rates.
-- Its sheets are plain text files in a folder the user picks. It gets a small window on a global shortcut.
+- Its sheets are plain text files in a folder the user picks. It gets a small window on a global shortcut (built for 1.11, with its own engine on `Decimal`). The shortcut goes through Carbon's `RegisterEventHotKey`, which needs no permission.
 - `ssh -s host sftp` works on real servers, through `cloudflared`, a jump host and Google's IAP tunnel (tested for 1.8).
 - S3 goes through `aws s3api`, one short command for each request. An upload in parts goes on after a break, because the app remembers its ID (built for 1.9, tested against a local stand-in for S3).
 - Folder sync goes one way, compares size and time, and always shows a preview.

@@ -11,6 +11,7 @@
 - [Open an S3 bucket](#open-an-s3-bucket)
 - [Sync two folders](#sync-two-folders)
 - [Keep commands and code as snippets](#keep-commands-and-code-as-snippets)
+- [Calculate](#calculate)
 - [Add a Google Cloud machine](#add-a-google-cloud-machine)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
@@ -201,6 +202,39 @@ The **Snippets** page (⌥⌘S) keeps commands and code in a folder you choose. 
 **Several lines.** Most shells hold back pasted lines until you press Return. If one doesn't, each line runs as it arrives, and the app warns you first.
 
 **Import from SnippetsLab.** In SnippetsLab, choose **Library › Export › JSON Document**. Then choose **Import From SnippetsLab…** in the page's **…** menu. Folders, tags, notes, languages and pins come along. Text formatting in notes, attachments, smart groups and what is in its Trash don't.
+
+AI agents can't use this page.
+
+## Calculate
+
+The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click an answer to copy it, or press ⇧⌘C for the line with the cursor.
+
+![A sheet with a list of costs](images/calculator.png)
+
+| Type | To get |
+| --- | --- |
+| `45 * 7 + 1,200` | Also `(`, `)`, `^` for powers and `mod` for remainders |
+| `5k`, `3 million` | 5,000 and 3,000,000 |
+| `Hotel: 3 * 120` | A label. `Hotel` stands for the answer further down |
+| `rent = 1,150` | The same, as a name. `rent += 50` changes it from there on |
+| `prev` | The answer above |
+| `sum`, `average`, `count` | Of the lines above, up to an empty line or a heading. `total` and `avg` work too |
+| `subtotal` | The lines since the last `subtotal` |
+| `200 + 10%`, `10% off 200` | 220 and 180 |
+| `20 as % of 80`, `20 is 25% of what` | 25% and 80 |
+| `sqrt(2)`, `round(2.345, 2)` | Also `abs`, `floor`, `ceil`, `min`, `max`, `ln`, `log`, `exp`, `sin`, `cos`, `tan`. Angles are in radians |
+| `255 in hex`, `0xFF in decimal` | Also `binary` and `octal` |
+| `# Trip`, `// a guess` | A heading, and a comment |
+
+- **Commas separate thousands, and a dot starts the decimals,** whatever your Mac's region is: `1,234.50`.
+- **Totals leave out** percentages and other totals.
+- A line of plain words is a note. A **?** marks a line that looks like a calculation but has no answer; click it to see why at the bottom.
+- Answers show up to six decimals. The app calculates with 38 digits, and copies up to twelve decimals. Roots, logarithms and other functions are exact to about 15 digits.
+- There are no units, currencies or dates.
+
+**Keep sheets.** The **Quick calculation** is always there and is kept in the app's settings. To keep more, choose a folder: each sheet is a `.txt` file in it. Changes are saved as you type, and if another app changes the same file meanwhile, both versions are kept. They aren't encrypted. **Save as Sheet…** turns the quick calculation into a file and starts a new one.
+
+**Open it over any app.** Set a shortcut under **Settings › Calculator**. It opens a small window with the quick calculation, and closes it again; Escape does too. Kitbag has to be running, so while a shortcut is set it stays in the menu bar when you close its window.
 
 AI agents can't use this page.
 
@@ -395,6 +429,7 @@ Press ⌘, to open them.
 
 - **Read-only folders** (General): for config files that a script or another tool writes. Their hosts are shown but locked until you unlock them.
 - **Terminal:** where **Connect** opens, and the font, Option key and clipboard of the built-in terminal.
+- **Calculator:** the shortcut that opens the calculator window over any app.
 - **Commands:** the `Match exec` commands you have allowed.
 - **Appearance:** light or dark, accent color, and window style.
 
@@ -407,12 +442,13 @@ Press ⌘, to open them.
 | ⌘S | Review and save |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘O, ⇧⌘O | Connect, open in Kitbag |
-| ⇧⌘C | Copy the ssh command |
+| ⇧⌘C | Copy the ssh command. In the calculator: copy the answer |
 | ⌘D | Duplicate the host |
 | ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
 | ⌘0 | Passwords |
 | ⌥⌘F | Files |
 | ⌥⌘S | Snippets |
+| ⌥⌘C | Calculator |
 | ⇧⌘B | Browse the files of the selected host |
 | ⌥⌘T | New terminal tab on this Mac |
 | ⌘T | New tab like the open one, or on this Mac if none is open |

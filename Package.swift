@@ -18,7 +18,11 @@ let package = Package(
         // Lists and copies files on this Mac and on servers, over SFTP.
         .target(name: "RemoteFiles", dependencies: ["SSHRuntime"]),
         // Code and commands as Markdown files. No UI code.
-        .target(name: "Snippets"),
+        .target(name: "Snippets", dependencies: ["TextFolders"]),
+        // Sheets of calculations. No UI code, and no access to anything else.
+        .target(name: "Calculator"),
+        // Text files in a folder the user chose, kept safe from being overwritten.
+        .target(name: "TextFolders"),
         // What AI agents can ask for, over MCP, and the rules for answering.
         .target(name: "AgentAccess", dependencies: ["SSHRuntime", "SSHVault"]),
         // Fills logins in Chrome.
@@ -29,7 +33,7 @@ let package = Package(
         .executableTarget(name: "kitbag-mcp", dependencies: ["AgentAccess"]),
         .executableTarget(
             name: "Kitbag",
-            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "RemoteFiles", "Snippets", "SwiftTerm"],
+            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "RemoteFiles", "Snippets", "Calculator", "TextFolders", "SwiftTerm"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
@@ -37,6 +41,7 @@ let package = Package(
         .testTarget(name: "SSHVaultTests", dependencies: ["SSHVault", "SSHRuntime"], exclude: ["fake-s3.py"], resources: [.copy("ssh-editor-1.6-vault.json")]),
         .testTarget(name: "RemoteFilesTests", dependencies: ["RemoteFiles", "SSHRuntime"], resources: [.copy("fake-s3.py")]),
         .testTarget(name: "SnippetsTests", dependencies: ["Snippets"]),
+        .testTarget(name: "CalculatorTests", dependencies: ["Calculator"]),
         .testTarget(name: "BrowserAccessTests", dependencies: ["BrowserAccess", "AgentAccess", "SSHVault"]),
         .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHRuntime", "SSHVault"]),
     ]

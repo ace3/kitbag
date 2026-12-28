@@ -21,6 +21,7 @@ struct MenuBarMenu: View {
         }
         Divider()
         Button("Open Kitbag") { model.openWindow() }
+        Button("Calculator") { model.quickCalculator.show() }
         Button("Agents…") { open(.agents) }
         Divider()
         Button("Quit Kitbag") { NSApp.terminate(nil) }

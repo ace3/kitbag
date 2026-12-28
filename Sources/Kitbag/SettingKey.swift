@@ -31,6 +31,13 @@ enum SettingKey {
     /// Where the snippets are, such as `~/Documents/Snippets`.
     static let snippetFolder = "snippetFolder"
     static let snippetListWidth = "snippetListWidth"
+    /// Where the calculator's sheets are, such as `~/Documents/Sheets`.
+    static let sheetFolder = "sheetFolder"
+    static let sheetListWidth = "sheetListWidth"
+    /// What the quick calculation says.
+    static let quickCalculation = "quickCalculation"
+    /// The keys that open the calculator window in any app. See `HotKey.saved`.
+    static let calculatorShortcut = "calculatorShortcut"
     static let vaultSync = "vaultSync"
     static let vaultHours = "vaultHours"
     /// Public keys the vault gave to ssh-agent.

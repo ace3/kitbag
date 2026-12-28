@@ -57,9 +57,10 @@ final class HotKeyCenter {
     static let signature: OSType = 0x4B424147 // KBAG
     private var reference: EventHotKeyRef?
     private var hasHandler = false
+    private let id: UInt32
     private let action: () -> Void
 
-    init(action: @escaping () -> Void) { self.action = action }
+    init(id: UInt32, action: @escaping () -> Void) { (self.id, self.action) = (id, action) }
 
     /// Returns whether macOS accepted it. `nil` ends it.
     func use(_ key: HotKey?) -> Bool {
@@ -72,17 +73,21 @@ final class HotKeyCenter {
                 var id = EventHotKeyID()
                 guard let context, GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr, id.signature == HotKeyCenter.signature else { return OSStatus(eventNotHandledErr) }
                 let center = Unmanaged<HotKeyCenter>.fromOpaque(context).takeUnretainedValue()
-                MainActor.assumeIsolated { center.action() }
-                return noErr
+                return MainActor.assumeIsolated {
+                    // Otherwise it is for another one.
+                    guard id.id == center.id else { return OSStatus(eventNotHandledErr) }
+                    center.action()
+                    return noErr
+                }
             }, 1, &kind, Unmanaged.passUnretained(self).toOpaque(), nil) == noErr
         }
-        return hasHandler && RegisterEventHotKey(UInt32(key.code), key.carbonFlags, EventHotKeyID(signature: Self.signature, id: 1), GetEventDispatcherTarget(), 0, &reference) == noErr
+        return hasHandler && RegisterEventHotKey(UInt32(key.code), key.carbonFlags, EventHotKeyID(signature: Self.signature, id: id), GetEventDispatcherTarget(), 0, &reference) == noErr
     }
 
     #if DEBUG
     /// What macOS sends when the keys are pressed.
-    static func simulate() {
-        var event: EventRef?, id = EventHotKeyID(signature: signature, id: 1)
+    static func simulate(_ id: UInt32) {
+        var event: EventRef?, id = EventHotKeyID(signature: signature, id: id)
         CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event)
         SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &id)
         SendEventToEventTarget(event, GetEventDispatcherTarget())

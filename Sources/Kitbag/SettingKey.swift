@@ -39,6 +39,11 @@ enum SettingKey {
     static let quickCalculation = "quickCalculation"
     /// The keys that open the calculator window in any app. See `HotKey.saved`.
     static let calculatorShortcut = "calculatorShortcut"
+    /// The keys that open the terminal window in any app.
+    static let terminalShortcut = "terminalShortcut"
+    /// As a part of the screen.
+    static let terminalWindowHeight = "terminalWindowHeight"
+    static let terminalWindowHides = "terminalWindowHides"
     static let vaultSync = "vaultSync"
     static let vaultHours = "vaultHours"
     /// Public keys the vault gave to ssh-agent.
@@ -61,6 +66,7 @@ enum SettingKey {
             terminalFontSize: 13.0,
             terminalOptionIsMeta: true,
             terminalServersCopy: true,
+            terminalWindowHides: true,
             // Resume would photograph the window after every change; `MainWindowSetup` saves the frame instead.
             "ApplePersistenceIgnoreState": true,
         ])

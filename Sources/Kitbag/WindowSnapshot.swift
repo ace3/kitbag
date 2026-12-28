@@ -3,7 +3,7 @@ import AppKit
 
 /// Debug builds only: `KITBAG_SNAPSHOT=/path/to.png` writes the window to an image and quits.
 /// `KITBAG_SHOW` sets it up first, such as `host=web1,tab=file`, `group=work`, `page=doctor` or
-/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `snippets=/folder` uses a folder of snippets, `snippet=a.md` opens one, `code=text` changes its code and `bring=/file.json` imports. `sheets=/folder` uses a folder of sheets, `sheet=a.txt` opens one, `type=text` sets what the calculator says (`|` is a new line) and `hotkey=8:1572864:C` or `hotkey=press` sets or presses the shortcut. `scan=/folder` looks at what fills a folder or a disk, and `into=name` opens a folder of it (`..` goes up), `bin=name` asks to delete one. `connect=web1` opens a terminal, `connect=mac` one on this Mac. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
+/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `snippets=/folder` uses a folder of snippets, `snippet=a.md` opens one, `code=text` changes its code and `bring=/file.json` imports. `sheets=/folder` uses a folder of sheets, `sheet=a.txt` opens one, `type=text` sets what the calculator says (`|` is a new line) `termkey=` does that for the terminal window, and `hotkey=8:1572864:C` or `hotkey=press` sets or presses the shortcut. `scan=/folder` looks at what fills a folder or a disk, and `into=name` opens a folder of it (`..` goes up), `bin=name` asks to delete one. `connect=web1` opens a terminal, `connect=mac` one on this Mac. `click=400:114`, `double=400:114`, `drag=400:114:500:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
 /// like the mouse and keyboard, `press=Name` and `field=Name` use the control VoiceOver calls that, `menu=Edit>Redo` picks a menu item, `choose=Off` one of a menu opened by `press`, `wait=1` waits, and the state after each is printed. Add `-appearance light` or `-appearance dark` to choose the look.
 enum WindowSnapshot {
     static func runIfAsked(_ model: AppModel) {
@@ -33,12 +33,12 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "bring=", "code=", "connect="].contains(where: part.hasPrefix) {
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "termkey=", "drag=", "bring=", "code=", "connect="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
                 try? await Task.sleep(for: .milliseconds(220))
-                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/files:\(model.files.summary)/snippets:\(model.snippets.phase) \(model.snippets.snippets.map(\.path)) open:\(model.snippets.open?.snippet.path ?? "-")/sheets:\(model.calculator.phase) \(model.calculator.texts.keys.sorted()) open:\(model.calculator.open.title) quick:\(model.calculator.quick.text.debugDescription) copied:\(SheetTextView.pasteboard.string(forType: .string) ?? "-") key:\(model.quickCalculator.hotKey?.text ?? "-") \(model.quickCalculator.problem ?? "")/disk:\(model.disk.summary)/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)\($0.place)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
+                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/files:\(model.files.summary)/snippets:\(model.snippets.phase) \(model.snippets.snippets.map(\.path)) open:\(model.snippets.open?.snippet.path ?? "-")/sheets:\(model.calculator.phase) \(model.calculator.texts.keys.sorted()) open:\(model.calculator.open.title) quick:\(model.calculator.quick.text.debugDescription) copied:\(SheetTextView.pasteboard.string(forType: .string) ?? "-") key:\(model.quickCalculator.shortcut.hotKey?.text ?? "-") \(model.quickCalculator.shortcut.problem ?? "")/disk:\(model.disk.summary)/term:\(terminals(model)) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
             }
             try? await Task.sleep(for: .seconds(1.2))
             while model.isCheckingCloudflare { try? await Task.sleep(for: .milliseconds(50)) }
@@ -58,6 +58,7 @@ enum WindowSnapshot {
     private static var front: NSWindow? {
         // A question from an agent floats over everything.
         if let question = NSApp.windows.first(where: { $0.isVisible && $0 is ApprovalPanel }) { return question }
+        if let terminal = KitbagApp.model.quickTerminal.window { return terminal.attachedSheet ?? terminal.childWindows?.last { $0.isVisible && $0.canBecomeKey } ?? terminal }
         if let calculator = NSApp.windows.first(where: { $0.isVisible && $0 is CalculatorPanel }) { return calculator }
         let main = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.sheetParent == nil }
         // The Settings window isn't the main scene's.
@@ -65,6 +66,18 @@ enum WindowSnapshot {
         var sheet = main?.attachedSheet
         while let next = sheet?.attachedSheet { sheet = next }
         return NSApp.modalWindow ?? sheet ?? main?.childWindows?.last { $0.isVisible && $0.canBecomeKey } ?? main
+    }
+
+    /// The tabs of both windows with their panes. `>` is the one that has the keys, `*` the open tab.
+    private static func terminals(_ model: AppModel) -> String {
+        [model.terminals.main, model.terminals.quick].map { group in
+            group.tabs.map { tab in
+                (tab.id == group.selectedTabID ? "*" : "") + "[" + group.sessions(in: tab).map { session in
+                    let hasKeys = (session.screen.view.window?.firstResponder as? NSView)?.isDescendant(of: session.screen.view) == true
+                    return "\(session.id == tab.focusedID ? ">" : "")\(session.alias) \(session.phase) \(session.title)\(session.place) \(Int(session.screen.view.frame.width))x\(Int(session.screen.view.frame.height))\(hasKeys ? " keys" : "")"
+                }.joined(separator: " | ") + "]"
+            }.joined(separator: " ")
+        }.joined(separator: " quick:") + (model.quickTerminal.isVisible ? "(shown)" : "(hidden)")
     }
 
     /// The edited lines, so a test can see exactly what a click did.
@@ -110,7 +123,8 @@ enum WindowSnapshot {
 
     private static func act(_ step: String) async {
         // Also with every window closed.
-        if step.hasPrefix("hotkey=") { if step == "hotkey=press" { HotKeyCenter.simulate() } else { KitbagApp.model.quickCalculator.hotKey = HotKey(saved: String(step.dropFirst(7))) }; return }
+        if step.hasPrefix("hotkey=") { if step == "hotkey=press" { HotKeyCenter.simulate(1) } else { KitbagApp.model.quickCalculator.shortcut.hotKey = HotKey(saved: String(step.dropFirst(7))) }; return }
+        if step.hasPrefix("termkey=") { if step == "termkey=press" { HotKeyCenter.simulate(2) } else { KitbagApp.model.quickTerminal.shortcut.hotKey = HotKey(saved: String(step.dropFirst(8))) }; return }
         guard let window = front else { return }
         window.makeKeyAndOrderFront(nil)
         var step = step
@@ -161,7 +175,7 @@ enum WindowSnapshot {
         }
         if step.hasPrefix("import=") { return await KitbagApp.model.vault.importLogins(URL(fileURLWithPath: String(step.dropFirst(7)))) }
         if step.hasPrefix("screen=") {
-            let text = KitbagApp.model.terminals.selected?.screen.text ?? "none"
+            let text = (window is QuickTerminalPanel ? KitbagApp.model.terminals.quick : KitbagApp.model.terminals.main).selected?.screen.text ?? "none"
             print("  window: \(window.windowNumber)")
             fflush(stdout)
             print("  screen: " + text.split(separator: "\n").map { $0.replacingOccurrences(of: "\0", with: " ").trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ⏎ "))
@@ -206,16 +220,22 @@ enum WindowSnapshot {
             step = "click="
             value = "\(frame.midX - window.frame.minX):\(frame.midY - top)"
         }
-        if step.hasPrefix("click=") || step.hasPrefix("double=") {
+        if step.hasPrefix("click=") || step.hasPrefix("double=") || step.hasPrefix("drag=") {
             let isDouble = step.hasPrefix("double=")
             let window = front ?? window
             let point = value.split(separator: ":").compactMap { Double($0) }
             let location = NSPoint(x: point[0], y: window.frame.height - point[1])
-            func post(_ type: NSEvent.EventType, _ delay: Double, _ count: Int = 1) {
+            func post(_ type: NSEvent.EventType, _ delay: Double, _ count: Int = 1, at place: NSPoint? = nil) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    NSEvent.mouseEvent(with: type, location: place ?? location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                        context: nil, eventNumber: 1, clickCount: count, pressure: type == .leftMouseDown ? 1 : 0).map { NSApp.postEvent($0, atStart: false) }
                 }
+            }
+            if step.hasPrefix("drag=") {
+                let end = NSPoint(x: point[2], y: window.frame.height - point[3])
+                post(.leftMouseDown, 0)
+                for part in 1...8 { post(.leftMouseDragged, 0.02 * Double(part), at: NSPoint(x: location.x + (end.x - location.x) * Double(part) / 8, y: location.y + (end.y - location.y) * Double(part) / 8)) }
+                return post(.leftMouseUp, 0.18, at: end)
             }
             post(.leftMouseDown, 0)
             post(.leftMouseUp, 0.05)
@@ -229,9 +249,18 @@ enum WindowSnapshot {
             "down": ("\u{F701}", 125, [.function, .numericPad]), "up": ("\u{F700}", 126, [.function, .numericPad]),
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "escape": ("\u{1B}", 53, []), "cmd-k": ("k", 40, .command), "cmd-2": ("2", 19, .command), "group-1": ("1", 18, [.command, .option]), "sidebar": ("s", 1, [.command, .control]),
             "cmd-s": ("s", 1, .command), "cmd-n": ("n", 45, .command), "cmd-z": ("z", 6, .command), "cmd-shift-z": ("Z", 6, [.command, .shift]), "cmd-a": ("a", 0, .command),
+            "cmd-shift-d": ("D", 2, [.command, .shift]), "cmd-]": ("]", 30, .command), "cmd-[": ("[", 33, .command), "cmd-t": ("t", 17, .command), "cmd-up": ("\u{F700}", 126, [.command, .function, .numericPad]),
+            "pane-left": ("\u{F702}", 123, [.command, .control, .function, .numericPad]), "pane-up": ("\u{F700}", 126, [.command, .control, .function, .numericPad]),
             "cmd-shift-c": ("C", 8, [.command, .shift]), "cmd-d": ("d", 2, .command), "cmd-w": ("w", 13, .command), "tab": ("\t", 48, []), "delete": ("\u{7F}", 51, []), "space": (" ", 49, []),
         ]
         for (characters, code, flags) in named[String(value)].map({ [$0] }) ?? value.map({ (String($0), 0, []) }) {
+            if flags.contains(.command) {
+                // Only macOS fills in the letters the way that menus look for them.
+                let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+                event?.flags = CGEventFlags(rawValue: UInt64(flags.rawValue))
+                event.flatMap(NSEvent.init(cgEvent:)).map { NSApp.postEvent($0, atStart: false) }
+                continue
+            }
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                  context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code).map { NSApp.postEvent($0, atStart: false) }

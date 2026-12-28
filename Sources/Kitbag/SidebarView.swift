@@ -92,7 +92,7 @@ private struct SpacePage: View {
         let count = switch page {
         case .hosts: model.hostCount(in: space)
         case .doctor: model.findings.count
-        case .terminal: model.terminals.sessions.count
+        case .terminal: model.terminals.main.tabs.count
         case .files: model.files.transfers.count { !$0.isOver }
         default: 0
         }

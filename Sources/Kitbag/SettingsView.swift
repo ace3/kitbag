@@ -72,6 +72,7 @@ private struct TerminalSettingsView: View {
             Picker("Connect in", selection: Binding { model.terminalApp } set: { model.terminalApp = $0 }) {
                 ForEach(TerminalApp.allCases.filter(AppModel.isInstalled)) { Text($0.title).tag($0) }
             }
+            QuickTerminalSettings(quick: model.quickTerminal)
             Section {
                 Picker("Font", selection: $font) {
                     Text("System").tag("")

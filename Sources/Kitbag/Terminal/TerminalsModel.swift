@@ -1,9 +1,10 @@
 import AgentAccess
 import AppKit
+import Panes
 import SSHRuntime
 import SSHVault
 
-/// One tab of the Terminal page.
+/// One program in a terminal: a connection, or a shell of this Mac.
 @Observable
 final class TerminalSession: Identifiable {
     enum Phase: Equatable {
@@ -39,29 +40,133 @@ final class TerminalSession: Identifiable {
     var screenID: ObjectIdentifier { ObjectIdentifier(screen) }
 }
 
+typealias PaneAxis = PaneTree<UUID>.Axis
+
+/// Where a new terminal goes.
+enum TerminalPlace {
+    case newTab(isQuick: Bool = false)
+    /// Next to another one, in the same tab.
+    case beside(TerminalSession, PaneAxis)
+    /// Where it was, after it ended.
+    case again(TerminalSession)
+
+    var session: TerminalSession? { switch self { case .newTab: nil; case .beside(let session, _), .again(let session): session } }
+}
+
+/// One tab, with one or more terminals in it.
+@Observable
+final class TerminalTab: Identifiable {
+    let id = UUID()
+    var panes: PaneTree<UUID>
+    /// The terminal that takes what is typed.
+    var focusedID: UUID
+
+    fileprivate init(_ session: TerminalSession) { (panes, focusedID) = (PaneTree(session.id), session.id) }
+}
+
+/// The tabs of one window.
+@Observable
+final class TerminalGroup {
+    /// Whether it belongs to the window over every app.
+    let isQuick: Bool
+    fileprivate(set) var tabs: [TerminalTab] = []
+    fileprivate(set) var sessions: [TerminalSession] = []
+    var selectedTabID: UUID?
+    var isPickingSnippet = false
+
+    fileprivate init(isQuick: Bool) { self.isQuick = isQuick }
+
+    var selectedTab: TerminalTab? { tabs.first { $0.id == selectedTabID } }
+    var selected: TerminalSession? { selectedTab.flatMap { session($0.focusedID) } }
+
+    func session(_ id: UUID) -> TerminalSession? { sessions.first { $0.id == id } }
+    func tab(of session: TerminalSession) -> TerminalTab? { tabs.first { $0.panes.ids.contains(session.id) } }
+    func sessions(in tab: TerminalTab) -> [TerminalSession] { tab.panes.ids.compactMap(session) }
+
+    /// Shows it and types there.
+    func select(_ session: TerminalSession) {
+        guard let tab = tab(of: session) else { return }
+        if tab.focusedID != session.id { tab.focusedID = session.id }
+        if selectedTabID != tab.id { selectedTabID = tab.id }
+        // A tab that wasn't shown takes the focus itself once it is.
+        session.screen.focus()
+    }
+
+    func selectAdjacentTab(_ step: Int) {
+        guard let index = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
+        selectedTabID = tabs[(index + step + tabs.count) % tabs.count].id
+    }
+
+    func selectAdjacentPane(_ step: Int) {
+        guard let tab = selectedTab, let next = tab.panes.next(after: tab.focusedID, by: step).flatMap(session) else { return }
+        select(next)
+    }
+
+    func selectPane(_ direction: PaneTree<UUID>.Direction) {
+        guard let tab = selectedTab, let next = tab.panes.neighbor(of: tab.focusedID, direction).flatMap(session) else { return }
+        select(next)
+    }
+
+    fileprivate func add(_ session: TerminalSession, at place: TerminalPlace) {
+        sessions.append(session)
+        // The other one may be gone by the time a connection is allowed.
+        if case .beside(let other, let axis) = place, let tab = tab(of: other), tab.panes.split(other.id, axis, with: session.id) {
+            (tab.focusedID, selectedTabID) = (session.id, tab.id)
+        } else {
+            let tab = TerminalTab(session)
+            tabs.append(tab)
+            selectedTabID = tab.id
+        }
+    }
+
+    fileprivate func remove(_ session: TerminalSession) {
+        guard let tab = tab(of: session), let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        if let next = tab.panes.remove(session.id) {
+            if tab.focusedID == session.id {
+                tab.focusedID = next
+                if selectedTabID == tab.id { self.session(next)?.screen.focus() }
+            }
+        } else {
+            tabs.remove(at: index)
+            if selectedTabID == tab.id { selectedTabID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
+        }
+        sessions.removeAll { $0.id == session.id }
+    }
+}
+
 /// The open connections. They stay when another page is shown, and when the window is closed while the app runs on.
 @Observable
 final class TerminalsModel {
-    private(set) var sessions: [TerminalSession] = []
-    var selectedID: UUID?
-    var isPickingSnippet = false
+    let main = TerminalGroup(isQuick: false)
+    let quick = TerminalGroup(isQuick: true)
+    /// Called when the window over every app has nothing left to show.
+    @ObservationIgnored var onQuickEmpty: () -> Void = {}
+    /// Where questions about the terminals of that window belong.
+    @ObservationIgnored var quickWindow: () -> NSWindow? = { nil }
 
-    var selected: TerminalSession? { sessions.first { $0.id == selectedID } }
+    var sessions: [TerminalSession] { main.sessions + quick.sessions }
     /// Those that closing would interrupt. A shell of this Mac that waits at its prompt isn't one.
-    var busySessions: [TerminalSession] { sessions.filter { $0.phase == .running && (!$0.isLocal || $0.screen.runningProgram != nil) } }
+    var busySessions: [TerminalSession] { sessions.filter(isBusy) }
+    private func isBusy(_ session: TerminalSession) -> Bool { session.phase == .running && (!session.isLocal || session.screen.runningProgram != nil) }
 
-    /// A shell on this Mac, in a new tab or in that of an ended one.
-    func openLocal(folder: String, home: String, in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
-        let session = prepare("This Mac", isLocal: true, in: old, waiting: waiting)
+    func group(of session: TerminalSession) -> TerminalGroup? { [main, quick].first { $0.session(session.id) != nil } }
+    func group(for place: TerminalPlace) -> TerminalGroup {
+        if case .newTab(let isQuick) = place { return isQuick ? quick : main }
+        return place.session.flatMap(group) ?? main
+    }
+
+    /// A shell on this Mac.
+    func openLocal(folder: String, home: String, at place: TerminalPlace, waiting: TerminalSession.Waiting? = nil) {
+        let session = prepare("This Mac", isLocal: true, at: place, waiting: waiting)
         // It may have been deleted meanwhile.
         let folder = FileManager.default.fileExists(atPath: folder) ? folder : home
         session.screen.start([LocalShell.path], name: LocalShell.name, environment: Self.withTerminal(LocalShell.environment(home: home)), folder: folder)
-        updatePlaces()
+        updatePlaces(in: group(of: session) ?? main)
     }
 
     /// The system doesn't say when a shell changes its folder, so the page asks now and then.
-    func updatePlaces() {
-        for session in sessions where session.isLocal && session.phase == .running {
+    func updatePlaces(in group: TerminalGroup) {
+        for session in group.sessions where session.isLocal && session.phase == .running {
             let folder = session.screen.folder.map { $0 == NSHomeDirectory() ? "~" : ($0 as NSString).lastPathComponent }
             let new = [session.screen.runningProgram, folder].compactMap(\.self).joined(separator: " in ")
             if new != session.place { session.place = new }
@@ -72,9 +177,8 @@ final class TerminalsModel {
         environment.merging(["TERM": "xterm-256color", "COLORTERM": "truecolor"]) { $1 }
     }
 
-    /// In a new tab, or in that of an ended session.
-    func open(_ alias: String, _ arguments: [String], keeper: SessionKeeper?, agent: PrivateAgent?, home: String, in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
-        let session = prepare(alias, isLocal: false, in: old, waiting: waiting)
+    func open(_ alias: String, _ arguments: [String], keeper: SessionKeeper?, agent: PrivateAgent?, home: String, at place: TerminalPlace, waiting: TerminalSession.Waiting? = nil) {
+        let session = prepare(alias, isLocal: false, at: place, waiting: waiting)
         session.keeper = keeper
         session.agent = agent
         var environment = Self.withTerminal(ShellRunner.baseEnvironment(home: home))
@@ -82,16 +186,17 @@ final class TerminalsModel {
         session.screen.start(arguments, environment: environment, folder: home)
     }
 
-    private func prepare(_ alias: String, isLocal: Bool, in old: TerminalSession?, waiting: TerminalSession.Waiting?) -> TerminalSession {
-        let session: TerminalSession
-        if let old, sessions.contains(where: { $0.id == old.id }) {
+    private func prepare(_ alias: String, isLocal: Bool, at place: TerminalPlace, waiting: TerminalSession.Waiting?) -> TerminalSession {
+        let group = group(for: place), session: TerminalSession
+        if case .again(let old) = place, group.session(old.id) != nil {
             session = old
             session.screen = TerminalScreen()
             session.phase = .running
             session.title = ""
+            group.select(session)
         } else {
             session = TerminalSession(alias: alias, isLocal: isLocal)
-            sessions.append(session)
+            group.add(session, at: place)
         }
         session.start = .now
         if let waiting { session.waiting = waiting }
@@ -105,40 +210,50 @@ final class TerminalsModel {
             // last command, which says nothing, unless it couldn't even start.
             if code == 0 || (session.isLocal && code != nil && session.start.duration(to: .now) > .seconds(2)) { remove(session) }
         }
-        selectedID = session.id
         return session
     }
 
-    /// Asks first if it is still connected.
-    func close(_ session: TerminalSession) {
-        if busySessions.contains(where: { $0.id == session.id }) {
-            let alert = NSAlert()
-            alert.messageText = session.isLocal ? "Close this tab?" : "Close the connection to “\(session.alias)”?"
-            alert.informativeText = session.isLocal ? "“\(session.screen.runningProgram ?? "A program")” is still running in it and will stop." : session.keeper.map { "\($0.program.rawValue) keeps your programs running on the server." } ?? "Programs you started there may stop."
-            alert.addButton(withTitle: "Close")
-            alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+    func close(_ session: TerminalSession) { close([session], isTab: group(of: session)?.tab(of: session)?.panes.ids.count == 1) }
+    func close(_ tab: TerminalTab, in group: TerminalGroup) { close(group.sessions(in: tab), isTab: true) }
+
+    /// Asks first if something is still going on there.
+    private func close(_ closing: [TerminalSession], isTab: Bool) {
+        let busy = closing.filter(isBusy)
+        guard let first = busy.first else { return end(closing) }
+        let alert = NSAlert()
+        if busy.count > 1 {
+            alert.messageText = "Close \(busy.count) terminals that are still in use?"
+            alert.informativeText = "This ends \(Set(busy.map { $0.isLocal ? $0.screen.runningProgram ?? $0.alias : $0.alias }).sorted().joined(separator: ", ")). Programs you started there may stop, unless tmux or screen keeps them."
+        } else {
+            alert.messageText = first.isLocal ? "Close this \(isTab ? "tab" : "pane")?" : "Close the connection to “\(first.alias)”?"
+            alert.informativeText = first.isLocal ? "“\(first.screen.runningProgram ?? "A program")” is still running in it and will stop." : first.keeper.map { "\($0.program.rawValue) keeps your programs running on the server." } ?? "Programs you started there may stop."
         }
-        session.screen.stop()
-        dropAgent(of: session)
-        remove(session)
+        alert.addButton(withTitle: "Close")
+        alert.addButton(withTitle: "Cancel")
+        // Kitbag may not be the front app there, and a question of its own could end up behind that one.
+        if group(of: first)?.isQuick == true, let window = quickWindow() {
+            alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.end(closing) } }
+        } else if alert.runModal() == .alertFirstButtonReturn { end(closing) }
+    }
+
+    private func end(_ closing: [TerminalSession]) {
+        for session in closing where group(of: session) != nil {
+            session.screen.stop()
+            dropAgent(of: session)
+            remove(session)
+        }
     }
 
     private func remove(_ session: TerminalSession) {
-        guard let index = sessions.firstIndex(where: { $0.id == session.id }) else { return }
-        sessions.remove(at: index)
-        if selectedID == session.id { selectedID = sessions.isEmpty ? nil : sessions[min(index, sessions.count - 1)].id }
+        guard let group = group(of: session) else { return }
+        group.remove(session)
+        if group.isQuick, group.tabs.isEmpty { onQuickEmpty() }
     }
 
     private func dropAgent(of session: TerminalSession) {
         guard let agent = session.agent else { return }
         session.agent = nil
         Task { await agent.stop() }
-    }
-
-    func selectAdjacent(_ step: Int) {
-        guard let index = sessions.firstIndex(where: { $0.id == selectedID }) else { return }
-        selectedID = sessions[(index + step + sessions.count) % sessions.count].id
     }
 
     func applySettings() { sessions.forEach { $0.screen.applySettings() } }

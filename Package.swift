@@ -23,6 +23,8 @@ let package = Package(
         .target(name: "Calculator"),
         // Adds up what folders take on the disk. No UI code.
         .target(name: "DiskUsage"),
+        // How the panes of a terminal tab share its space. No UI code.
+        .target(name: "Panes"),
         // Text files in a folder the user chose, kept safe from being overwritten.
         .target(name: "TextFolders"),
         // What AI agents can ask for, over MCP, and the rules for answering.
@@ -35,7 +37,7 @@ let package = Package(
         .executableTarget(name: "kitbag-mcp", dependencies: ["AgentAccess"]),
         .executableTarget(
             name: "Kitbag",
-            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "RemoteFiles", "Snippets", "Calculator", "TextFolders", "DiskUsage", "SwiftTerm"],
+            dependencies: ["SSHConfigKit", "SSHRuntime", "SSHVault", "AgentAccess", "BrowserAccess", "RemoteFiles", "Snippets", "Calculator", "TextFolders", "DiskUsage", "Panes", "SwiftTerm"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         .testTarget(name: "SSHConfigKitTests", dependencies: ["SSHConfigKit"]),
@@ -45,6 +47,7 @@ let package = Package(
         .testTarget(name: "SnippetsTests", dependencies: ["Snippets"]),
         .testTarget(name: "CalculatorTests", dependencies: ["Calculator"]),
         .testTarget(name: "DiskUsageTests", dependencies: ["DiskUsage"]),
+        .testTarget(name: "PanesTests", dependencies: ["Panes"]),
         .testTarget(name: "BrowserAccessTests", dependencies: ["BrowserAccess", "AgentAccess", "SSHVault"]),
         .testTarget(name: "AgentAccessTests", dependencies: ["AgentAccess", "SSHRuntime", "SSHVault"]),
     ]

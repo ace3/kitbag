@@ -4,33 +4,14 @@ import SwiftUI
 /// The small window over every app, and the shortcut that opens it.
 @Observable
 final class QuickCalculator {
-    /// Why the shortcut doesn't work.
-    private(set) var problem: String?
     @ObservationIgnored weak var model: AppModel?
-    @ObservationIgnored private let defaults: UserDefaults
+    let shortcut: GlobalShortcut
     @ObservationIgnored private var panel: CalculatorPanel?
-    @ObservationIgnored private lazy var center = HotKeyCenter { [weak self] in self?.toggle() }
 
-    init(defaults: UserDefaults) { self.defaults = defaults }
-
-    var hotKey: HotKey? {
-        get {
-            access(keyPath: \.hotKey)
-            return defaults.string(forKey: SettingKey.calculatorShortcut).flatMap(HotKey.init(saved:))
-        }
-        set {
-            withMutation(keyPath: \.hotKey) { defaults.set(newValue?.saved, forKey: SettingKey.calculatorShortcut) }
-            start()
-        }
+    init(defaults: UserDefaults) {
+        shortcut = GlobalShortcut(id: 1, key: SettingKey.calculatorShortcut, defaults: defaults)
+        shortcut.action = { [weak self] in self?.toggle() }
     }
-
-    func start() {
-        let key = hotKey
-        problem = center.use(key) ? nil : "macOS doesn’t allow \(key?.text ?? "it"). Another app may use it already."
-    }
-
-    /// While new keys are being typed, the old ones must reach the settings.
-    func pause() { _ = center.use(nil) }
 
     func toggle() {
         // From another app it comes to the front, even if it is open there somewhere.
@@ -150,45 +131,13 @@ struct CalculatorSettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Shortcut") { HotKeyField(quick: quick) }
-                if let problem = quick.problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                LabeledContent("Shortcut") { HotKeyField(shortcut: quick.shortcut) }
+                if let problem = quick.shortcut.problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
             } header: { Text("Calculator window") } footer: {
                 Text("Opens a small calculator over any app, and closes it again. While a shortcut is set, Kitbag stays in the menu bar when you close its window.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-private struct HotKeyField: View {
-    let quick: QuickCalculator
-    @ViewState private var isRecording = false
-    @ViewState private var isRefused = false
-    @ViewState private var monitor: Any?
-
-    var body: some View {
-        HStack {
-            if isRefused { Text("Use two of ⌃ ⌥ ⇧ ⌘ with a key").font(.caption).foregroundStyle(.secondary) }
-            Button(isRecording ? "Press keys…" : quick.hotKey?.text ?? "Set Shortcut…") { isRecording ? stop() : record() }
-                .accessibilityLabel(isRecording ? "Press the new keys" : "Shortcut: \(quick.hotKey?.text ?? "none")")
-            if quick.hotKey != nil, !isRecording { Button("Remove") { quick.hotKey = nil } }
-        }
-        .onDisappear { if isRecording { stop() } }
-    }
-
-    private func record() {
-        (isRecording, isRefused) = (true, false)
-        quick.pause()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 { stop() } else if let key = HotKey(event) { stop(); quick.hotKey = key } else { isRefused = true }
-            return nil
-        }
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        (monitor, isRecording, isRefused) = (nil, false, false)
-        quick.start()
     }
 }

@@ -22,6 +22,8 @@ enum SettingKey {
     static let approvedCommands = "approvedCommands"
     /// Folders whose files another tool writes. Read-only in the app.
     static let managedFolders = "managedFolders"
+    /// The app that edits files of a server.
+    static let fileEditor = "fileEditor"
     static let vaultSync = "vaultSync"
     static let vaultHours = "vaultHours"
     /// Public keys the vault gave to ssh-agent.

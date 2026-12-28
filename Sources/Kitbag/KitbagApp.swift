@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        KitbagApp.model.files.quit()
         KitbagApp.model.agents.stop()
         KitbagApp.model.browser.stop()
     }
@@ -119,6 +120,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Quit").hasDestructiveAction = true
             guard alert.runModal() == .alertSecondButtonReturn else {
                 model.openWindow()
+                return .terminateCancel
+            }
+        }
+        if model.files.hasWork {
+            let alert = NSAlert()
+            alert.messageText = "Files are still being copied or edited"
+            alert.informativeText = model.files.quitWarning
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                model.openWindow()
+                model.page = .files
                 return .terminateCancel
             }
         }
@@ -272,8 +285,8 @@ private struct GoMenu: View {
     var body: some View {
         ForEach(Array(SidebarPage.allCases.enumerated()), id: \.element) { index, page in
             Button(page.title) { model.page = page }
-                // The tenth is ⌘0.
-                .keyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command)
+                // The tenth is ⌘0. There are no digits after that.
+                .keyboardShortcut(page == .files ? KeyboardShortcut("f", modifiers: [.command, .option]) : KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command))
         }
         Divider()
         ForEach(Array(spaces.prefix(9).enumerated()), id: \.element.id) { index, space in

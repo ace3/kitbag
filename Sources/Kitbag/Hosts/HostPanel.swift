@@ -108,6 +108,7 @@ struct HostActions: View {
     var body: some View {
         let isLocked = model.isManaged(host)
         if model.terminalApp != .builtIn { Button("Open in Kitbag") { model.openTerminal(host.alias) }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(host.isDisabled) }
+        Button("Browse Files") { model.browseFiles(host.alias) }.keyboardShortcut("b", modifiers: [.command, .shift]).disabled(host.isDisabled)
         Button("Duplicate") { model.duplicate(host) }.keyboardShortcut("d", modifiers: .command).disabled(isLocked || host.isDisabled)
         Menu("Move to Group") {
             GroupChoices(model: model, current: host.groupID) { model.move(host, toGroup: $0) }

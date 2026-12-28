@@ -208,6 +208,73 @@ private let mac = LocalPlace()
     }
 }
 
+@Suite struct Trees {
+    private func tree(_ folder: Folder) throws -> [String: Data] {
+        try FileManager.default.createDirectory(atPath: folder["src/sub"], withIntermediateDirectories: true)
+        var all: [String: Data] = [:]
+        for index in 0..<12 { all[index % 2 == 0 ? "f\(index)" : "sub/f\(index)"] = random(1_000_000 + index) }
+        for (name, data) in all { try folder.write(data, "src/\(name)") }
+        return all
+    }
+
+    @Test func copiesAndCounts() async throws {
+        let folder = try Folder(), place = try await server(), all = try tree(folder), copy = TreeCopy(from: folder["src"], to: folder["dst"])
+        #expect(try await copy.prepare((mac, place)).isEmpty)
+        try await copy.run((mac, place), replacing: false)
+        #expect(all.allSatisfy { folder.data("dst/\($0)") == $1 })
+        let now = copy.progress.now, size = all.values.reduce(0) { $0 + UInt64($1.count) }
+        #expect(now.bytes == size && now.size == size && now.filesDone == 12 && now.files == 12)
+        #expect(await copy.problems.isEmpty)
+    }
+
+    @Test func aNewConnectionFinishesIt() async throws {
+        let folder = try Folder(), all = try tree(folder), copy = TreeCopy(from: folder["src"], to: folder["dst"])
+        let weak = try await server("\(cut(6_500_000)) | \(program)"), good = try await server()
+        await #expect(throws: (any Error).self) { try await copy.run((mac, weak), replacing: false) }
+        let before = copy.progress.now.filesDone
+        #expect(before < 12)
+        try await copy.run((mac, good), replacing: false)
+        #expect(all.allSatisfy { folder.data("dst/\($0)") == $1 } && copy.progress.now.filesDone == 12)
+        #expect(await copy.problems.isEmpty)
+        #expect(try FileManager.default.subpathsOfDirectory(atPath: folder["dst"]).count == 13)
+    }
+
+    @Test(arguments: [true, false]) func whatIsThereAlready(_ replacing: Bool) async throws {
+        let folder = try Folder(), place = try await server(), copy = TreeCopy(from: folder["src"], to: folder["dst"])
+        for name in ["src", "dst"] { try FileManager.default.createDirectory(atPath: folder["\(name)/sub"], withIntermediateDirectories: true) }
+        try folder.write(Data("new".utf8), "src/sub/a"); try folder.write(Data("new".utf8), "src/b"); try folder.write(Data("old".utf8), "dst/sub/a"); try folder.write(Data("mine".utf8), "dst/sub/other")
+        #expect(try await copy.prepare((mac, place)) == [folder["dst/sub/a"]])
+        try await copy.run((mac, place), replacing: replacing)
+        // A second run changes nothing.
+        try await copy.run((mac, place), replacing: replacing)
+        #expect(await copy.skipped == (replacing ? 0 : 1) && copy.progress.now.filesDone == 2)
+        #expect(folder.data("dst/sub/a") == Data((replacing ? "new" : "old").utf8))
+        #expect(folder.data("dst/b") == Data("new".utf8) && folder.data("dst/sub/other") == Data("mine".utf8))
+    }
+
+    @Test func oneBadFileDoesNotStopTheRest() async throws {
+        let folder = try Folder(), place = try await server(), copy = TreeCopy(from: folder["src"], to: folder["dst"])
+        try FileManager.default.createDirectory(atPath: folder["src"], withIntermediateDirectories: true)
+        for name in ["a", "b", "c"] { try folder.write(Data(name.utf8), "src/\(name)") }
+        chmod(folder["src/b"], 0)
+        try await copy.run((place, mac), replacing: false)
+        #expect(folder.data("dst/a") != nil && folder.data("dst/c") != nil && folder.data("dst/b") == nil)
+        #expect(await copy.problems.map(\.path) == [folder["src/b"]])
+    }
+
+    @Test func discardingLeavesNoParts() async throws {
+        let folder = try Folder(), place = try await server(), copy = TreeCopy(from: folder["big"], to: folder["copy"])
+        try folder.write(random(80_000_000), "big")
+        let task = Task { try await copy.run((mac, place), replacing: false) }
+        while copy.progress.now.bytes < 1_000_000 { try await Task.sleep(for: .milliseconds(1)) }
+        task.cancel()
+        await #expect(throws: (any Error).self) { try await task.value }
+        #expect(folder.parts.count == 1)
+        await copy.discard((mac, place))
+        #expect(folder.names == ["big"])
+    }
+}
+
 @Suite struct Connecting {
     /// What a login shell prints would otherwise come before the server's first byte.
     @Test func chattyStartupFiles() async throws {

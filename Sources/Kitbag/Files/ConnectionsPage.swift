@@ -8,6 +8,8 @@ struct ConnectionsPage: View {
     /// Google drives by name. Missing until rclone has answered.
     @ViewState private var ownIDs: [String: Bool] = [:]
     @ViewState private var deleting: FileSpot?
+    /// What rclone is changing now.
+    @ViewState private var changing: FileSpot?
 
     var body: some View {
         ScrollView {
@@ -56,6 +58,7 @@ struct ConnectionsPage: View {
                 Text(detail(spot)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
+            if changing == spot { ProgressView().controlSize(.small).accessibilityLabel("Changing \(spot.title)") }
             Button("Open") { model.openFiles(spot) }.glassButton().accessibilityLabel("Open \(spot.title)")
             Button("Edit…") { edit(spot) }.glassButton().accessibilityLabel("Edit \(spot.title)")
             Menu {
@@ -65,6 +68,15 @@ struct ConnectionsPage: View {
                 Button("Delete…", role: .destructive) { deleting = spot }
             } label: { Label("More for \(spot.title)", systemImage: "ellipsis").labelStyle(.iconOnly) }
                 .glassMenu(circle: true)
+        }
+        .disabled(changing == spot)
+    }
+
+    private func change(_ spot: FileSpot, or problem: String, _ body: @escaping () async throws -> Void) {
+        changing = spot
+        Task {
+            do { try await body() } catch { model.notice = Notice(title: problem, message: FilesModel.explain(error, spot)) }
+            changing = nil
         }
     }
 
@@ -97,13 +109,13 @@ struct ConnectionsPage: View {
             bucket.name = name
             files.save(bucket)
         } else if let drive = spot.drive, let tool = model.rclone {
-            Task { do { try await files.rename(drive, to: name, with: tool) } catch { model.notice = Notice(title: "Can’t Rename “\(drive.name)”", message: FilesModel.explain(error, spot)) } }
+            change(spot, or: "Can’t Rename “\(drive.name)”") { try await files.rename(drive, to: name, with: tool) }
         }
     }
 
     private func delete(_ spot: FileSpot) {
         if let bucket = spot.bucket { files.forget(bucket) } else if let drive = spot.drive, let tool = model.rclone {
-            Task { do { try await files.remove(drive, with: tool) } catch { model.notice = Notice(title: "Can’t Delete “\(drive.name)”", message: FilesModel.explain(error, spot)) } }
+            change(spot, or: "Can’t Delete “\(drive.name)”") { try await files.remove(drive, with: tool) }
         }
     }
 }

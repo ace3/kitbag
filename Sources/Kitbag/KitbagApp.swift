@@ -130,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if model.files.hasWork {
             let alert = NSAlert()
-            alert.messageText = "Files are still being copied or edited"
+            alert.messageText = "Files are still being copied, changed or edited"
             alert.informativeText = model.files.quitWarning
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit").hasDestructiveAction = true

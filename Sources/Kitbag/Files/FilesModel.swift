@@ -103,6 +103,7 @@ final class FilesModel {
     @ObservationIgnored var usedRight = false
     var active: FilePane { usedRight ? right : left }
     private(set) var transfers: [FileTransfer] = []
+    private(set) var jobs: [FileJob] = []
     private(set) var edits: [FileEdit] = []
     private(set) var questions: [Question] = []
     var permissions: Permissions?
@@ -185,7 +186,7 @@ final class FilesModel {
     private func closeUnused() {
         let shown = [left, right].compactMap(\.spot)
         for (spot, connection) in connections {
-            if sync?.isComparing == true || transfers.contains(where: { $0.isActive && ($0.source == spot || $0.target == spot) }) || edits.contains(where: { $0.spot == spot && $0.state == .sending }) {
+            if sync?.isComparing == true || jobs.contains(where: { $0.spot == spot }) || transfers.contains(where: { $0.isActive && ($0.source == spot || $0.target == spot) }) || edits.contains(where: { $0.spot == spot && $0.state == .sending }) {
                 connection.lastUse = .now
             } else if !shown.contains(spot) || connection.lastUse.duration(to: .now) > Self.idleTime {
                 close(spot)
@@ -225,15 +226,12 @@ final class FilesModel {
     func copyLink(_ entry: FileEntry, in pane: FilePane, for time: Duration) {
         guard let spot = pane.spot else { return }
         let path = FilePath.join(pane.path, entry.name)
-        Task {
-            do {
-                guard let place = try await place(spot) as? S3Place else { return }
-                let link = try await place.link(path, for: time)
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(link, forType: .string)
-                let end = Date.now.addingTimeInterval(time / .seconds(1))
-                show(Notice(title: "Link Copied", message: "Anyone who has it can download “\(entry.name)” until \(end.formatted(date: .abbreviated, time: .shortened)). It ends sooner if the profile’s sign-in does."))
-            } catch { show(Notice(title: "Can’t Make a Link", message: Self.explain(error, spot))) }
+        run(FileJob("Making a link to “\(entry.name)”", symbol: "link", on: spot, in: pane.path, names: [entry.name]), or: "Can’t Make a Link", changes: false) { [self] place, _ in
+            guard let link = try await (place as? S3Place)?.link(path, for: time) else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link, forType: .string)
+            let end = Date.now.addingTimeInterval(time / .seconds(1))
+            show(Notice(title: "Link Copied", message: "Anyone who has it can download “\(entry.name)” until \(end.formatted(date: .abbreviated, time: .shortened)). It ends sooner if the profile’s sign-in does."))
         }
     }
 
@@ -274,8 +272,8 @@ final class FilesModel {
     /// A copy that goes on later would look for the old name.
     private func checkUnused(_ drive: CloudDrive) throws {
         let spot = FileSpot.drive(drive)
-        guard !transfers.contains(where: { !$0.isOver && ($0.source == spot || $0.target == spot) }), !edits.contains(where: { $0.spot == spot }) else {
-            throw FileError.failed("Files of this drive are still being copied or edited. Finish or cancel that on the Files page first.")
+        guard !transfers.contains(where: { !$0.isOver && ($0.source == spot || $0.target == spot) }), !edits.contains(where: { $0.spot == spot }), !jobs.contains(where: { $0.spot == spot }) else {
+            throw FileError.failed("Files of this drive are still being copied, changed or edited. Finish or cancel that on the Files page first.")
         }
     }
 
@@ -382,35 +380,57 @@ final class FilesModel {
 
     // MARK: Changing
 
-    private func change(_ pane: FilePane, _ title: String, _ body: @escaping (any FilePlace) async throws -> Void) {
-        guard let spot = pane.spot else { return }
-        let folder = pane.path
-        // Renaming a folder of a bucket copies everything in it.
-        pane.isLoading = true
+    /// Shows that something is going on until it is done and the folder is up to date. `problem` is the title if it fails.
+    private func run(_ job: FileJob, or problem: String, changes: Bool = true, _ body: @escaping (any FilePlace, FileJob) async throws -> Void) {
+        jobs.append(job)
         Task {
-            do { try await body(place(spot)) } catch { show(Notice(title: title, message: Self.explain(error, spot))) }
-            refresh(folder, on: spot)
+            try? await Task.sleep(for: .milliseconds(400))
+            job.isShown = true
         }
+        job.task = Task {
+            do { try await body(place(job.spot), job) } catch { if !job.isStopping { show(Notice(title: problem, message: Self.explain(error, job.spot))) } }
+            if changes {
+                job.isUpdating = true
+                refresh(job.folder, on: job.spot)
+                for pane in [left, right] where pane.spot == job.spot && pane.path == job.folder { await pane.loading?.value }
+            }
+            jobs.removeAll { $0 === job }
+        }
+    }
+
+    /// What is being done to this file or folder now.
+    func job(for entry: FileEntry, in pane: FilePane) -> FileJob? { jobs.first { $0.spot == pane.spot && $0.folder == pane.path && $0.names.contains(entry.name) } }
+    func isBusy(_ pane: FilePane) -> Bool { pane.isLoading || jobs.contains { $0.spot == pane.spot && $0.folder == pane.path } }
+
+    /// What is deleted by then stays deleted.
+    func stop(_ job: FileJob) {
+        job.isStopping = true
+        job.task?.cancel()
+    }
+
+    private func change(_ pane: FilePane, _ title: String, _ symbol: String, names: Set<String>, or problem: String, _ body: @escaping (any FilePlace) async throws -> Void) {
+        guard let spot = pane.spot else { return }
+        run(FileJob(title, symbol: symbol, on: spot, in: pane.path, names: names), or: problem) { place, _ in try await body(place) }
     }
 
     func makeFolder(_ name: String, in pane: FilePane) {
         guard FilePath.isSafe(name) else { return show(Notice(title: "Can’t Make “\(name)”", message: "A name can’t be empty or contain a slash.")) }
         let path = FilePath.join(pane.path, name)
-        change(pane, "Can’t Make “\(name)”") { place in
+        change(pane, "Making “\(name)”", "folder.badge.plus", names: [name], or: "Can’t Make “\(name)”") { place in
             guard try await place.entry(path, follow: false) == nil else { throw FileError.exists }
             try await place.makeFolder(path)
         }
     }
 
     func rename(_ entry: FileEntry, to name: String, in pane: FilePane) {
-        guard name != entry.name else { return }
+        guard name != entry.name, job(for: entry, in: pane) == nil else { return }
         guard FilePath.isSafe(name) else { return show(Notice(title: "Can’t Rename “\(entry.name)”", message: "A name can’t be empty or contain a slash.")) }
         let folder = pane.path
-        change(pane, "Can’t Rename “\(entry.name)”") { try await $0.move(FilePath.join(folder, entry.name), to: FilePath.join(folder, name), replacing: false) }
+        change(pane, "Renaming “\(entry.name)” to “\(name)”", "pencil", names: [entry.name], or: "Can’t Rename “\(entry.name)”") { try await $0.move(FilePath.join(folder, entry.name), to: FilePath.join(folder, name), replacing: false) }
     }
 
     func setPermissions(_ target: Permissions, mode: UInt16, owner: UInt32?, group: UInt32?) {
-        change(target.pane, "Can’t Change “\(target.entry.name)”") { place in
+        change(target.pane, "Changing the permissions of “\(target.entry.name)”", "lock", names: [target.entry.name], or: "Can’t Change “\(target.entry.name)”") { place in
             // First, because changing the owner takes some permissions away.
             if let owner, let group, (owner, group) != (target.entry.owner, target.entry.group) { try await place.setOwner(target.path, owner: owner, group: group) }
             if mode != target.entry.mode { try await place.setMode(target.path, mode) }
@@ -419,18 +439,19 @@ final class FilesModel {
 
     /// The Mac has a Trash. Elsewhere it asks first.
     func delete(_ entries: [FileEntry], in pane: FilePane) {
+        let entries = entries.filter { job(for: $0, in: pane) == nil }
         guard !entries.isEmpty, let spot = pane.spot else { return }
         if let bad = entries.first(where: \.isUnreadable) { return show(Notice(title: "Can’t Delete “\(bad.name)”", message: "Its name isn’t readable text. Delete it in a terminal.")) }
         guard spot != .mac else {
             let folder = pane.path
-            Task {
-                do { try await NSWorkspace.shared.recycle(entries.map { URL(fileURLWithPath: FilePath.join(folder, $0.name)) }) } catch { show(Notice(title: "Can’t Move It to the Trash", message: error.localizedDescription)) }
-                refresh(folder, on: .mac)
+            return run(FileJob("Moving \(Self.name(entries)) to the Trash", symbol: "trash", on: .mac, in: folder, names: Set(entries.map(\.name))), or: "Can’t Move It to the Trash") { _, _ in
+                do { try await NSWorkspace.shared.recycle(entries.map { URL(fileURLWithPath: FilePath.join(folder, $0.name)) }) } catch { throw FileError.failed(error.localizedDescription) }
             }
-            return
         }
         ask(.delete(spot, folder: pane.path, entries))
     }
+
+    private static func name(_ entries: [FileEntry]) -> String { entries.count == 1 ? "“\(entries[0].name)”" : "\(entries.count) items" }
 
     private func ask(_ question: Question) { questions.append(question) }
 
@@ -441,12 +462,11 @@ final class FilesModel {
         switch question {
         case .delete(let spot, let folder, let entries):
             guard yes == true else { return }
-            Task {
-                do {
-                    let place = try await place(spot)
-                    for entry in entries { try await FileTree.delete(FilePath.join(folder, entry.name), in: place) }
-                } catch { show(Notice(title: "Not Everything Was Deleted", message: Self.explain(error, spot))) }
-                refresh(folder, on: spot)
+            run(FileJob("Deleting \(Self.name(entries))", symbol: "trash", on: spot, in: folder, names: Set(entries.map(\.name)), canStop: true), or: "Not Everything Was Deleted") { place, job in
+                for entry in entries {
+                    try await FileTree.delete(FilePath.join(folder, entry.name), in: place) { Task { @MainActor in job.removed += 1 } }
+                    job.done += 1
+                }
             }
         case .replace(let transfer, _):
             guard let yes else { return cancel(transfer) }
@@ -699,17 +719,19 @@ final class FilesModel {
     /// For `WindowSnapshot`.
     var summary: String {
         let panes = [left, right].map { "\($0.spot?.title ?? "-"):\($0.path) \($0.shown.map(\.name)) sel:\($0.selection.sorted()) \($0.problem ?? "")" }
-        return "\(panes) sync:\(sync.map { "\($0.from.path)>\($0.to.path) \($0.isComparing) \($0.preview?.items.map { "\($0.action) \($0.path)" } ?? []) off:\($0.off.count) \($0.problem ?? "")" } ?? "-") transfers:\(transfers.map { "\($0.name) \($0.state) \($0.bytes)/\($0.size) removed:\($0.removed) \($0.problems.map(\.reason))" }) edits:\(edits.map { "\($0.file) \($0.state)" }) questions:\(questions.count)"
+        return "\(panes) sync:\(sync.map { "\($0.from.path)>\($0.to.path) \($0.isComparing) \($0.preview?.items.map { "\($0.action) \($0.path)" } ?? []) off:\($0.off.count) \($0.problem ?? "")" } ?? "-") transfers:\(transfers.map { "\($0.name) \($0.state) \($0.bytes)/\($0.size) removed:\($0.removed) \($0.problems.map(\.reason))" }) jobs:\(jobs.map { "\($0.title) \($0.done)/\($0.names.count) removed:\($0.removed) shown:\($0.isShown)" }) edits:\(edits.map { "\($0.file) \($0.state)" }) questions:\(questions.count)"
     }
     #endif
 
     // MARK: Quitting
 
-    var hasWork: Bool { transfers.contains { !$0.isOver } || !edits.isEmpty }
+    private var openJobs: Int { jobs.count { !$0.isUpdating } }
+    var hasWork: Bool { transfers.contains { !$0.isOver } || !edits.isEmpty || openJobs > 0 }
     var quitWarning: String {
         var parts: [String] = []
         let copies = transfers.count { !$0.isOver }, unsent = edits.count(where: \.hasUnsent)
         if copies > 0 { parts.append(copies == 1 ? "A copy isn’t finished. The part that arrived stays, and copying the file again goes on from there." : "\(copies) copies aren’t finished. The parts that arrived stay, and copying the files again goes on from there.") }
+        if openJobs > 0 { parts.append("Files are still being deleted or changed. Quitting can stop that halfway.") }
         if unsent > 0 { parts.append(unsent == 1 ? "A file you edited hasn’t reached its server. Quitting moves it to the Trash." : "\(unsent) files you edited haven’t reached their servers. Quitting moves them to the Trash.") }
         if edits.count > unsent { parts.append("What you save in an editor after quitting no longer reaches the server.") }
         return parts.joined(separator: " ")

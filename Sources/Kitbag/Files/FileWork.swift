@@ -2,6 +2,33 @@ import Foundation
 import RemoteFiles
 import SSHRuntime
 
+/// Something other than a copy that is being done to files, such as deleting them.
+@Observable
+final class FileJob: Identifiable {
+    let id = UUID()
+    /// Such as “Deleting 3 items”.
+    let title: String, symbol: String
+    let spot: FileSpot, folder: String
+    /// What it changes in that folder.
+    let names: Set<String>
+    let canStop: Bool
+    let start = Date.now
+    /// Not at once, so what takes no time doesn't make the list jump.
+    var isShown = false
+    var isStopping = false
+    /// The work is done and the folder is being read again.
+    var isUpdating = false
+    /// How many of `names` are done.
+    var done = 0
+    /// Files and folders that are gone, also those inside of others.
+    var removed = 0
+    @ObservationIgnored var task: Task<Void, Never>?
+
+    init(_ title: String, symbol: String, on spot: FileSpot, in folder: String, names: Set<String>, canStop: Bool = false) {
+        (self.title, self.symbol, self.spot, self.folder, self.names, self.canStop) = (title, symbol, spot, folder, names, canStop)
+    }
+}
+
 /// One line of the transfer list: a file or folder on its way.
 @Observable
 final class FileTransfer: Identifiable {

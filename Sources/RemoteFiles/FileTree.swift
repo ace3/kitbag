@@ -81,17 +81,28 @@ public enum FileTree {
         }
     }
 
-    /// Deletes for good. Links are removed, never followed.
-    public static func delete(_ path: String, in place: any FilePlace) async throws {
+    /// Deletes for good. Links are removed, never followed. `removed` is called after each file and folder, or once where a place deletes a whole folder itself.
+    public static func delete(_ path: String, in place: any FilePlace, removed: (@Sendable () -> Void)? = nil) async throws {
+        try Task.checkCancellation()
         guard let entry = try await place.entry(path, follow: false) else { return }
-        guard entry.kind == .folder else { return try await place.deleteFile(path) }
-        if try await place.deleteTree(path) { return }
+        var isGone = false
+        defer { if isGone { removed?() } }
+        guard entry.kind == .folder else {
+            try await place.deleteFile(path)
+            isGone = true
+            return
+        }
+        if try await place.deleteTree(path) {
+            isGone = true
+            return
+        }
         for entry in try await place.list(path) {
             try Task.checkCancellation()
             guard !entry.isUnreadable else { throw FileError.badName(entry.name) }
-            try await delete(FilePath.join(path, entry.name), in: place)
+            try await delete(FilePath.join(path, entry.name), in: place, removed: removed)
         }
         try await place.deleteFolder(path)
+        isGone = true
     }
 
     /// How many files and folders deleting it would remove, counting itself. Stops at `limit`.

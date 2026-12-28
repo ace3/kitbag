@@ -54,7 +54,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, snippets, calculator, disk
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, connections, snippets, calculator, disk
 
     var id: Self { self }
 
@@ -71,6 +71,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .terminal: "Terminal"
         case .logins: "Passwords"
         case .files: "Files"
+        case .connections: "Connections"
         case .snippets: "Snippets"
         case .calculator: "Calculator"
         case .disk: "Disk Usage"
@@ -90,6 +91,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .terminal: "apple.terminal"
         case .logins: "person.badge.key"
         case .files: "folder"
+        case .connections: "externaldrive.connected.to.line.below"
         case .snippets: "text.page"
         case .calculator: "plus.forwardslash.minus"
         case .disk: "chart.pie"
@@ -760,6 +762,13 @@ final class AppModel {
         page = .files
         files.start()
         files.open(.server(alias), in: files.right)
+    }
+
+    /// Where it is shown already, or on the right.
+    func openFiles(_ spot: FileSpot) {
+        page = .files
+        files.start()
+        if ![files.left, files.right].contains(where: { $0.spot == spot }) { files.open(spot, in: files.right) }
     }
 
     /// The hosts that ssh knows, for the menus of the Files page.

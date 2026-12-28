@@ -114,11 +114,17 @@ final class FilesModel {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(buckets), forKey: SettingKey.buckets) }
     }
 
-    /// Signing in to a new cloud drive, or again to one.
-    struct DriveSetup: Identifiable { let id = UUID(); var drive: CloudDrive? }
+    /// Signing in to a new cloud drive, or again to one, or changing it.
+    struct DriveSetup: Identifiable { let id = UUID(); var drive: CloudDrive?, isEditing = false }
     var driveSetup: DriveSetup?
     /// As rclone has them in its settings.
     private(set) var drives: [CloudDrive] = []
+    /// Whether rclone has answered.
+    private(set) var knowsDrives = false
+    /// Why rclone's drives can't be shown.
+    private(set) var driveProblem: String?
+    /// Counts up when a drive has a new sign-in or client ID.
+    private(set) var driveChanges = 0
     @ObservationIgnored var findDrives: () async throws -> [CloudDrive] = { [] }
 
     /// Asks for approval where a key wants it.
@@ -199,13 +205,13 @@ final class FilesModel {
     // MARK: Buckets
 
     /// Adds it or changes the one with its id.
-    func save(_ bucket: Bucket) {
+    func save(_ bucket: Bucket, opens: Bool = true) {
         let old = buckets.first { $0.id == bucket.id }
         if let old { buckets = buckets.map { $0.id == bucket.id ? bucket : $0 }; close(.bucket(old)) } else { buckets.append(bucket) }
         buckets.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let showing = [left, right].filter { $0.spot?.bucket?.id == bucket.id }
         for pane in showing { open(.bucket(bucket), in: pane) }
-        if old == nil { open(.bucket(bucket), in: left.spot == nil || left.spot == .mac ? right : left) }
+        if old == nil, opens { open(.bucket(bucket), in: left.spot == nil || left.spot == .mac ? right : left) }
     }
 
     /// Only from this app. The bucket and its key in the vault stay.
@@ -234,15 +240,54 @@ final class FilesModel {
     // MARK: Cloud drives
 
     /// Without rclone, or when it can't open its settings, there are none.
-    private func loadDrives() async { if let new = try? await findDrives(), new != drives { drives = new } }
+    func loadDrives() async {
+        defer { knowsDrives = true }
+        do {
+            let new = try await findDrives()
+            driveProblem = nil
+            if new != drives { drives = new }
+        } catch { if !(error is CancellationError) { driveProblem = FileError.explain(error) } }
+    }
 
-    func signedIn(to drive: CloudDrive) async {
+    func signedIn(to drive: CloudDrive, opens: Bool) async {
         await loadDrives()
         driveSetup = nil
+        driveChanges += 1
         close(.drive(drive))
         let showing = [left, right].filter { $0.spot == .drive(drive) }
         for pane in showing { open(.drive(drive), in: pane) }
-        if showing.isEmpty { open(.drive(drive), in: left.spot == nil || left.spot == .mac ? right : left) }
+        if showing.isEmpty, opens { open(.drive(drive), in: left.spot == nil || left.spot == .mac ? right : left) }
+    }
+
+    func rename(_ drive: CloudDrive, to name: String, with tool: Rclone) async throws {
+        try checkUnused(drive)
+        try await tool.rename(drive, to: name)
+        await changed(drive, to: CloudDrive(name: name, kind: drive.kind))
+    }
+
+    func remove(_ drive: CloudDrive, with tool: Rclone) async throws {
+        try checkUnused(drive)
+        try await tool.remove(drive)
+        await changed(drive, to: nil)
+    }
+
+    /// A copy that goes on later would look for the old name.
+    private func checkUnused(_ drive: CloudDrive) throws {
+        let spot = FileSpot.drive(drive)
+        guard !transfers.contains(where: { !$0.isOver && ($0.source == spot || $0.target == spot) }), !edits.contains(where: { $0.spot == spot }) else {
+            throw FileError.failed("Files of this drive are still being copied or edited. Finish or cancel that on the Files page first.")
+        }
+    }
+
+    private func changed(_ old: CloudDrive, to new: CloudDrive?) async {
+        await loadDrives()
+        close(.drive(old))
+        for pane in [left, right] where pane.spot == .drive(old) {
+            if let new {
+                pane.spot = .drive(new)
+                reload(pane)
+            } else { open(.mac, in: pane) }
+        }
     }
 
     // MARK: Looking around
@@ -308,7 +353,8 @@ final class FilesModel {
             } catch {
                 guard !Task.isCancelled else { return }
                 // A folder that can't be opened is no reason to lose the one that is shown.
-                if case .disconnected? = error as? FileError { pane.problem = Self.explain(error, spot) } else if pane.path.isEmpty { pane.problem = Self.explain(error, spot) } else {
+                // A drive has no connection that could be gone.
+                if case .disconnected? = error as? FileError, spot.drive == nil { pane.problem = Self.explain(error, spot) } else if pane.path.isEmpty { pane.problem = Self.explain(error, spot) } else {
                     show(Notice(title: "Can’t Open “\(FilePath.name(folder ?? "the home folder"))”", message: Self.explain(error, spot)))
                 }
             }

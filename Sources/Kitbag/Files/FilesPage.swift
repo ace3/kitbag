@@ -19,8 +19,7 @@ struct FilesPage: View {
         }
         .onAppear { files.start() }
         .sheet(item: $files.permissions) { PermissionsSheet(files: files, target: $0) }
-        .sheet(item: $files.bucketDraft) { BucketSheet(model: model, bucket: $0) }
-        .sheet(item: $files.driveSetup) { DriveSheet(model: model, drive: $0.drive) }
+        .modifier(ConnectionSheets(model: model, files: files))
         .sheet(item: $files.sync) { SyncSheet(files: files, sync: $0) }
         .modifier(FileQuestions(files: files))
     }
@@ -182,6 +181,7 @@ private struct PaneView: View {
         }
         if let drive = pane.spot?.drive {
             Divider()
+            Button("Drive Settings…") { files.driveSetup = .init(drive: drive, isEditing: true) }
             Button("Sign In Again…") { files.driveSetup = .init(drive: drive) }
             Divider()
         }
@@ -248,6 +248,8 @@ private struct PlaceChoices: View {
         Divider()
         ForEach(files.drives) { drive in Button { files.open(.drive(drive), in: pane) } label: { Label(drive.name, systemImage: FileSpot.drive(drive).symbol) } }
         Button("Add Google Drive or Dropbox…") { files.driveSetup = .init() }
+        Divider()
+        Button("Manage Connections…") { model.page = .connections }
     }
 }
 

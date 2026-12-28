@@ -172,7 +172,7 @@ struct BucketSheet: View {
                 guard let id = await model.vault.saveKeys(keys, for: new.name, in: new.secret) else { return problem = "The access key couldn’t be saved in the vault." }
                 new.secret = id
             }
-            model.files.save(new)
+            model.files.save(new, opens: model.page == .files)
             model.files.bucketDraft = nil
         }
     }

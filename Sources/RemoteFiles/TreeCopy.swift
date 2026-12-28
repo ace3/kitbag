@@ -34,6 +34,7 @@ public actor TreeCopy {
     public func prepare(_ places: Places) async throws -> [String] {
         if plan != nil { return existing.sorted() }
         let new = try await FileTree.plan(from: from, in: places.source, to: to, in: places.target)
+        if let target = places.target as? CloudPlace, !new.folders.isEmpty { return try await prepare(new, target) }
         // Only folders that are there already can have something in them.
         var there: Set<String> = [FilePath.parent(to)]
         for folder in new.folders where there.contains(FilePath.parent(folder)) {
@@ -49,9 +50,27 @@ public actor TreeCopy {
                 found += try await Self.each(files, atOnce: 16) { file in try await places.target.entry(file.to, follow: false) == nil ? nil : file.to }
             }
         }
+        return keep(new, found)
+    }
+
+    private func keep(_ new: FileTree.Plan, _ found: [String]) -> [String] {
         (plan, existing, problems) = (new, Set(found), new.skipped)
         progress.start(size: new.size, files: new.files.count)
         return found.sorted()
+    }
+
+    /// One look at everything, because each question to a drive takes about a second.
+    private func prepare(_ new: FileTree.Plan, _ target: CloudPlace) async throws -> [String] {
+        guard let there = try await target.entry(to, follow: true) else { return keep(new, []) }
+        guard there.kind == .folder else { throw FileError.exists }
+        func key(_ path: String) -> String { target.ignoresCase ? FileTree.macName(path) : path }
+        let start = FilePath.join(to, ""), old = try await target.tree(to)?.entries ?? [:]
+        let kinds = Dictionary(old.map { (key(FilePath.join(to, $0)), $1.kind) }) { first, _ in first }
+        // rclone would put a folder next to a file with its name, or the other way round.
+        if let bad = new.folders.first(where: { $0.hasPrefix(start) && kinds[key($0)] == .file }) ?? new.files.map(\.to).first(where: { kinds[key($0)] == .folder }) {
+            throw FileError.failed("“\(FilePath.name(bad))” is a file on one side and a folder on the other.")
+        }
+        return keep(new, new.files.map(\.to).filter { kinds[key($0)] != nil })
     }
 
     /// Copies everything that isn't done. Throws when it can't go on, such as without a connection.
@@ -65,6 +84,7 @@ public actor TreeCopy {
                 skipped += 1
             }
         }
+        try await copyTogether(places)
         let missing = plan.files.filter { !finished.contains($0.to) }
         _ = try await Self.each(missing, atOnce: 4) { file -> String? in
             let copy = FileCopy(from: file.from, in: places.source, to: file.to, in: places.target)
@@ -82,11 +102,71 @@ public actor TreeCopy {
         if !removals.isEmpty { try await remove(in: places.target) }
     }
 
+    /// Larger downloads go one by one, so they can go on after a break.
+    static let largestTogether: UInt64 = 32 * 1024 * 1024
+
+    /// Between this Mac and a cloud drive, one program for many files. What it can't do is left for later.
+    private func copyTogether(_ places: Places) async throws {
+        let isUpload = places.source is LocalPlace
+        guard let drive = (isUpload ? places.target : places.source) as? CloudPlace, isUpload || places.target is LocalPlace, CloudPlace.isPlain(isUpload ? from : to), let plan else { return }
+        func below(_ path: String, _ folder: String) -> String? {
+            let start = FilePath.join(folder, "")
+            return path.hasPrefix(start) ? String(path.dropFirst(start.count)) : nil
+        }
+        var files: [String: FileTree.File] = [:]
+        for file in plan.files where !finished.contains(file.to) {
+            // A file that is replaced on this Mac keeps its permissions, which only a copy of its own sees to.
+            guard isUpload || (file.size <= Self.largestTogether && !existing.contains(file.to)), let path = below(file.from, from), path == below(file.to, to), CloudPlace.isPlain(path) else { continue }
+            files[path] = file
+        }
+        for replacing in [false, true] {
+            let part = files.filter { existing.contains($0.value.to) == replacing }
+            // Not worth it for one.
+            if part.count > 1 { try await copyTogether(part, drive, isUpload: isUpload, replacing: replacing) }
+        }
+    }
+
+    private func copyTogether(_ files: [String: FileTree.File], _ drive: CloudPlace, isUpload: Bool, replacing: Bool) async throws {
+        let (events, feed) = AsyncStream.makeStream(of: Rclone.Event.self, bufferingPolicy: .unbounded)
+        let seen = Seen(), names = files.keys.sorted(), (from, to) = (from, to)
+        async let end: Error? = {
+            defer { feed.finish() }
+            do {
+                try await drive.copyMany(names, from: from, to: to, isUpload: isUpload, replacing: replacing) { seen.add($0); feed.yield($0) }
+                return nil
+            } catch { return error }
+        }()
+        for await event in events {
+            switch event {
+            case .bytes(let path, let count): if let file = files[path], !finished.contains(file.to) { progress.set(file.to, count) }
+            case .done(let path): if let file = files[path], !finished.contains(file.to) { finish(file) }
+            case .failed: break
+            }
+        }
+        // Waits for the program. A pause ends the loop above early.
+        let problem = await end, (done, failed) = seen.all
+        for path in done { if let file = files[path], !finished.contains(file.to) { finish(file) } }
+        if let problem, FileCopy.canGoOn(after: problem) || (done.isEmpty && failed.isEmpty) { throw problem }
+        if let lost = failed.first(where: { !done.contains($0.key) && FileCopy.canGoOn(after: $0.value) }) { throw lost.value }
+        for (path, problem) in failed { if let file = files[path], !finished.contains(file.to) { finish(file, FileError.explain(problem)) } }
+    }
+
+    private final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done: Set<String> = [], failed: [String: FileError] = [:]
+        func add(_ event: Rclone.Event) {
+            lock.withLock {
+                switch event { case .done(let path): done.insert(path); case .failed(let path, let problem): failed[path] = problem; case .bytes: break }
+            }
+        }
+        var all: (Set<String>, [String: FileError]) { lock.withLock { (done, failed) } }
+    }
+
     private func remove(in target: any FilePlace) async throws {
         // Something may be missing that only the files to delete still have.
         guard problems.isEmpty else { return problems.append((to, "Nothing was deleted, because not everything was copied.")) }
-        if let target = target as? S3Place {
-            // One look at the bucket and one request for a thousand files, instead of two for each.
+        if let target = target as? any SweepingPlace {
+            // One look at everything and a request for many files, instead of two for each.
             let now = try await target.tree(to)?.entries ?? [:]
             let good = removals.filter { item in
                 guard !item.isFolder, let entry = now[item.path] else { return item.isFolder }
@@ -94,8 +174,9 @@ public actor TreeCopy {
                 problems.append((item.path, "It changed since the preview, so it wasn’t deleted."))
                 return false
             }
-            try await target.delete(good.map { ($0.target, $0.isFolder) })
-            removed += good.count
+            let failed = try await target.delete(good.map { ($0.target, $0.isFolder) })
+            problems += good.compactMap { item in failed[item.target].map { (item.path, $0) } }
+            removed += good.count - failed.count
             return removals = []
         }
         while let item = removals.first {

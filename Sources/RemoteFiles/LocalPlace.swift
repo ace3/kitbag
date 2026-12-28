@@ -4,6 +4,8 @@ import Foundation
 /// This Mac's own files.
 public struct LocalPlace: FilePlace {
     public let id = "This Mac"
+    /// As most Macs do.
+    public let ignoresCase = true
     private let homeFolder: String
     public init(home: String = NSHomeDirectory()) { homeFolder = home }
 

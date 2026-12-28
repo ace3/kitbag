@@ -192,6 +192,7 @@ All of these need no key and returned an IDR rate when checked.
 
 - No paid Apple Developer account. A Finder disk is at most a later experiment with `rclone nfsmount`.
 - Google Drive and Dropbox only through an `rclone` that the user installs. FTP and WebDAV stay out.
+- Built for 1.14 with one `rclone` command for each request, and one for many files between the Mac and a drive. Its remote-control API was not used, because access to it is full access. `rclone` 1.76.1 itself says its shared Google ID "will be heavily rate limited from 1st April 2027" ([source](https://github.com/rclone/rclone/blob/v1.76.1/lib/oauthutil/oauthutil.go)), while its [Drive page](https://rclone.org/drive/) still says that it stops working during 2026. An ID of one's own is therefore recommended, not required.
 - The calculator starts without currency, units, dates and time zones, so it needs no rates.
 - Its sheets are plain text files in a folder the user picks. It gets a small window on a global shortcut (built for 1.11, with its own engine on `Decimal`). The shortcut goes through Carbon's `RegisterEventHotKey`, which needs no permission.
 - `ssh -s host sftp` works on real servers, through `cloudflared`, a jump host and Google's IAP tunnel (tested for 1.8).
@@ -203,6 +204,7 @@ All of these need no key and returned an IDR rate when checked.
 
 ## Not verified
 
+- Google Drive and Dropbox with a real account. The tests run the real `rclone` with a folder of the Mac in place of the drive.
 - Any mount. `rclone nfsmount`, WebDAV, macFUSE and FUSE-T were not run on macOS 15 or 26.
 - Whether an ad hoc signed File Provider extension loads. Apple's documents neither promise nor rule it out.
 - Apple forum threads about FSKit and free accounts could not be opened. The FSKit conclusion rests on the capability table and TN3125.

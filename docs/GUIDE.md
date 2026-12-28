@@ -9,6 +9,7 @@
 - [Use the built-in terminal](#use-the-built-in-terminal)
 - [Copy and edit files on a server](#copy-and-edit-files-on-a-server)
 - [Open an S3 bucket](#open-an-s3-bucket)
+- [Open Google Drive or Dropbox](#open-google-drive-or-dropbox)
 - [Sync two folders](#sync-two-folders)
 - [Keep commands and code as snippets](#keep-commands-and-code-as-snippets)
 - [Calculate](#calculate)
@@ -168,9 +169,38 @@ The bucket's settings, and **Remove … From Kitbag**, are in the **…** menu a
 
 AI agents can't use buckets, and can't read the key unless you share the secret with them.
 
+## Open Google Drive or Dropbox
+
+You need the `rclone` command (`brew install rclone`). It signs in and moves the files. Kitbag only starts it.
+
+![The Files page with a Google Drive on the right](images/cloud-drive.png)
+
+1. On the **Files** page, click the button above either side and choose **Add Google Drive or Dropbox…**.
+2. Pick the service and give the drive a name.
+3. For Google Drive, enter a client ID and its secret. You can leave them empty, but see below.
+4. Click **Sign In…** and finish in your browser. The drive then opens.
+
+Drives you already set up with `rclone config` are in the menu without this. Kitbag shows those of the types Google Drive and Dropbox.
+
+**Your own Google client ID.** Without one, rclone uses an ID that it shares with everybody. rclone says that this one will be very slow from April 2027. [rclone's instructions](https://rclone.org/drive/#making-your-own-client-id) show how to make your own for free. Publish the app there, as they say: Google ends the sign-in of an unpublished one after 7 days. If that happens, choose **Sign In Again…**.
+
+Copying, editing and deleting work as on a server. A few things are different:
+
+- **Deleting** a file moves it to the trash of Google Drive, which keeps it for 30 days. Dropbox lets you restore it on its website for 30 days or longer, depending on your plan.
+- **Google documents** have no size. They are copied to your Mac as Office files, such as `.docx`. You can't edit them here, or replace one with a file.
+- **Files with the same name.** Google Drive allows several in one folder. Kitbag shows only the first, and a sync leaves all of them alone.
+- **Uploads** start again after a pause, for the files that weren't complete. Large downloads go on where they stopped.
+- **Permissions and owners** don't exist there.
+
+**Where the sign-in is.** rclone keeps it in `~/.config/rclone/rclone.conf`, readable for your user but not encrypted. Kitbag never reads that file. The client ID and secret pass through Kitbag once, when you add the drive. While you sign in, they are visible in this Mac's list of running programs. If you protected rclone's settings with a password, Kitbag can't open them.
+
+To remove a drive, run `rclone config delete "NAME"`. The files in it stay. You can also end rclone's access in the settings of your Google or Dropbox account.
+
+AI agents can't use cloud drives.
+
 ## Sync two folders
 
-A sync makes one folder like the other, in one direction. It works between this Mac, servers and buckets.
+A sync makes one folder like the other, in one direction. It works between this Mac, servers, buckets and cloud drives.
 
 ![What a sync would copy, replace and delete](images/sync.png)
 

@@ -15,12 +15,25 @@ enum FileSpot: Hashable {
     case mac
     case server(String)
     case bucket(Bucket)
+    case drive(CloudDrive)
 
-    var title: String { switch self { case .mac: "This Mac"; case .server(let alias): alias; case .bucket(let bucket): bucket.name } }
-    var symbol: String { switch self { case .mac: "laptopcomputer"; case .server: "server.rack"; case .bucket: "shippingbox" } }
+    var title: String { switch self { case .mac: "This Mac"; case .server(let alias): alias; case .bucket(let bucket): bucket.name; case .drive(let drive): drive.name } }
+    var symbol: String { switch self { case .mac: "laptopcomputer"; case .server: "server.rack"; case .bucket: "shippingbox"; case .drive: "cloud" } }
     var bucket: Bucket? { if case .bucket(let bucket) = self { bucket } else { nil } }
+    var drive: CloudDrive? { if case .drive(let drive) = self { drive } else { nil } }
+    /// Buckets and drives have no home folder and no permissions.
+    var isFileSystem: Bool { bucket == nil && drive == nil }
+    /// What becomes of files that are deleted there.
+    var afterDeleting: String {
+        switch self {
+        case .mac: "They go to the Trash."
+        case .server: "A server has no Trash, so this can’t be undone."
+        case .bucket: "This can’t be undone, unless the bucket keeps old versions."
+        case .drive(let drive): drive.kind == .google ? "They go to the trash of Google Drive, which keeps them for 30 days." : "On its website you can restore them for 30 days or longer, depending on your plan."
+        }
+    }
     /// For links that are dragged between the panes.
-    fileprivate var key: String { switch self { case .mac: "mac"; case .server(let alias): "server \(alias)"; case .bucket(let bucket): "bucket \(bucket.id)" } }
+    fileprivate var key: String { switch self { case .mac: "mac"; case .server(let alias): "server \(alias)"; case .bucket(let bucket): "bucket \(bucket.id)"; case .drive(let drive): "drive \(drive.name)" } }
 }
 
 /// One side of the Files page.
@@ -101,6 +114,13 @@ final class FilesModel {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(buckets), forKey: SettingKey.buckets) }
     }
 
+    /// Signing in to a new cloud drive, or again to one.
+    struct DriveSetup: Identifiable { let id = UUID(); var drive: CloudDrive? }
+    var driveSetup: DriveSetup?
+    /// As rclone has them in its settings.
+    private(set) var drives: [CloudDrive] = []
+    @ObservationIgnored var findDrives: () async throws -> [CloudDrive] = { [] }
+
     /// Asks for approval where a key wants it.
     @ObservationIgnored var connect: (FileSpot) async throws -> any FilePlace = { _ in throw FileError.failed("Kitbag is quitting.") }
     @ObservationIgnored var show: (Notice) -> Void = { _ in }
@@ -116,7 +136,7 @@ final class FilesModel {
         var lastUse = ContinuousClock.now
         init(_ task: Task<any FilePlace, Error>) { self.task = task }
     }
-    /// One for each server or bucket, however many use it.
+    /// One for each server, bucket or drive, however many use it.
     @ObservationIgnored private var connections: [FileSpot: Connection] = [:]
     @ObservationIgnored private var cleaner: Task<Void, Never>?
     /// So a key that was approved once isn't usable all day.
@@ -211,12 +231,29 @@ final class FilesModel {
         }
     }
 
+    // MARK: Cloud drives
+
+    /// Without rclone, or when it can't open its settings, there are none.
+    private func loadDrives() async { if let new = try? await findDrives(), new != drives { drives = new } }
+
+    func signedIn(to drive: CloudDrive) async {
+        await loadDrives()
+        driveSetup = nil
+        close(.drive(drive))
+        let showing = [left, right].filter { $0.spot == .drive(drive) }
+        for pane in showing { open(.drive(drive), in: pane) }
+        if showing.isEmpty { open(.drive(drive), in: left.spot == nil || left.spot == .mac ? right : left) }
+    }
+
     // MARK: Looking around
 
     func other(_ pane: FilePane) -> FilePane { pane === left ? right : left }
 
     /// Shows this Mac on the left the first time.
-    func start() { if left.spot == nil { open(.mac, in: left) } }
+    func start() {
+        if left.spot == nil { open(.mac, in: left) }
+        Task { await loadDrives() }
+    }
 
     func open(_ spot: FileSpot, in pane: FilePane) {
         pane.loading?.cancel()
@@ -334,7 +371,7 @@ final class FilesModel {
         }
     }
 
-    /// The Mac has a Trash. Servers and buckets don't, so it asks first.
+    /// The Mac has a Trash. Elsewhere it asks first.
     func delete(_ entries: [FileEntry], in pane: FilePane) {
         guard !entries.isEmpty, let spot = pane.spot else { return }
         if let bad = entries.first(where: \.isUnreadable) { return show(Notice(title: "Can’t Delete “\(bad.name)”", message: "Its name isn’t readable text. Delete it in a terminal.")) }
@@ -538,6 +575,7 @@ final class FilesModel {
         guard let spot = pane.spot, spot != .mac else { return }
         let path = FilePath.join(pane.path, entry.name)
         if let open = edits.first(where: { $0.spot == spot && $0.path == path }) { return openEditor(open) }
+        guard !entry.isExport else { return show(Notice(title: "Can’t Edit “\(entry.name)” Here", message: "It is a Google document. Open it in Google Drive, or copy it to this Mac as an Office file.")) }
         guard entry.size <= Self.editLimit else { return show(Notice(title: "“\(entry.name)” Is Too Large to Edit", message: "Copy it to this Mac instead.")) }
         let edit = FileEdit(spot, path, folder: "\(editFolder)/\(UUID().uuidString.prefix(8))")
         edits.append(edit)
@@ -676,7 +714,7 @@ final class FolderSync: Identifiable {
     fileprivate func take(_ new: FileSync.Preview) { (preview, off) = (new, Set(new.items.filter(\.isTargetNewer).map(\.id))) }
 }
 
-/// A file of a server or bucket as a link, for dragging between the panes.
+/// A file of a server, bucket or drive as a link, for dragging between the panes.
 enum FileLink {
     static func make(_ spot: FileSpot, _ path: String) -> URL {
         var link = URLComponents()

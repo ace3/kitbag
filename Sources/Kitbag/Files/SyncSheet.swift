@@ -143,11 +143,6 @@ struct SyncSheet: View {
 
     private var warning: String {
         let names = removals.prefix(6).map { $0.isFolder ? sync.to.spot == .mac ? "\($0.path) and everything in it" : "\($0.path) (folder)" : $0.path }.joined(separator: "\n") + (removals.count > 6 ? "\nand \(removals.count - 6) more" : "")
-        let end = switch sync.to.spot {
-        case .mac: "They go to the Trash."
-        case .server: "A server has no Trash, so this can’t be undone."
-        case .bucket: "This can’t be undone, unless the bucket keeps old versions."
-        }
-        return "\(names)\n\nIn \(sync.to.path). \(end) Nothing is deleted if something can’t be copied."
+        return "\(names)\n\nIn \(sync.to.path). \(sync.to.spot.afterDeleting) Nothing is deleted if something can’t be copied."
     }
 }

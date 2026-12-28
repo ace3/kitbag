@@ -20,6 +20,7 @@ struct FilesPage: View {
         .onAppear { files.start() }
         .sheet(item: $files.permissions) { PermissionsSheet(files: files, target: $0) }
         .sheet(item: $files.bucketDraft) { BucketSheet(model: model, bucket: $0) }
+        .sheet(item: $files.driveSetup) { DriveSheet(model: model, drive: $0.drive) }
         .sheet(item: $files.sync) { SyncSheet(files: files, sync: $0) }
         .modifier(FileQuestions(files: files))
     }
@@ -88,7 +89,7 @@ private struct PaneView: View {
     @ViewBuilder private var content: some View {
         if pane.spot == nil {
             ContentUnavailableView {
-                Label("Choose a Server or Bucket", systemImage: "server.rack")
+                Label("Choose a Server, Bucket or Drive", systemImage: "server.rack")
             } description: {
                 Text("Its files show up here, next to those of this Mac.")
             } actions: {
@@ -105,6 +106,7 @@ private struct PaneView: View {
                     if bucket.secret != nil, model.vault.phase != .unlocked { Button("Open the Vault") { model.page = .vault }.glassButton() }
                     Button("Bucket Settings…") { files.bucketDraft = bucket }.glassButton()
                 }
+                if let drive = pane.spot?.drive { Button("Sign In Again…") { files.driveSetup = .init(drive: drive) }.glassButton() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -124,7 +126,7 @@ private struct PaneView: View {
             }
             .width(min: 90, ideal: 130)
             TableColumn("Size", value: \.size) { entry in
-                if entry.kind == .file { Text(entry.size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary).monospacedDigit() }
+                if entry.isExport { Text("–").foregroundStyle(.secondary).help("A Google document. It has a size only once it is copied, as an Office file.").accessibilityLabel("Unknown") } else if entry.kind == .file { Text(entry.size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary).monospacedDigit() }
             }
             .width(min: 62, ideal: 66, max: 110)
             TableColumn("Changed", value: \.time) { entry in
@@ -168,7 +170,7 @@ private struct PaneView: View {
         Group {
             Button("New Folder…") { model.prompt = NamePrompt(title: "New Folder", action: "Make") { files.makeFolder($0, in: pane) } }
             Button("Refresh") { files.reload(pane) }
-            Button(pane.spot?.bucket == nil ? "Home Folder" : "Top Folder") { files.go(to: nil, in: pane) }
+            Button(pane.spot?.isFileSystem == false ? "Top Folder" : "Home Folder") { files.go(to: nil, in: pane) }
         }
         .disabled(!pane.isOpen)
         Button("Sync to \(files.other(pane).spot?.title ?? "the Other Side")…") { files.startSync(from: pane) }.disabled(!pane.isOpen || !files.other(pane).isOpen)
@@ -178,6 +180,11 @@ private struct PaneView: View {
             Button("Remove “\(bucket.name)” From Kitbag") { files.forget(bucket) }.help("The bucket itself and its key in the vault stay")
             Divider()
         }
+        if let drive = pane.spot?.drive {
+            Divider()
+            Button("Sign In Again…") { files.driveSetup = .init(drive: drive) }
+            Divider()
+        }
         Toggle("Show Hidden Files", isOn: $pane.showsHidden)
         Divider()
         Button("Edit With: \(FilesModel.editor.map { FileManager.default.displayName(atPath: $0.path) } ?? "None")…", action: chooseEditor)
@@ -185,7 +192,7 @@ private struct PaneView: View {
 
     private func chooseEditor() {
         let panel = NSOpenPanel()
-        panel.message = "Choose the app that opens files of servers and buckets."
+        panel.message = "Choose the app that opens files of servers, buckets and drives."
         panel.prompt = "Choose"
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
@@ -204,7 +211,7 @@ private struct PaneView: View {
             Divider()
             if entries.count == 1, let entry = entries.first, !entry.isUnreadable, let spot = pane.spot {
                 Button("Rename…") { model.prompt = NamePrompt(title: "Rename “\(entry.name)”", action: "Rename", text: entry.name) { files.rename(entry, to: $0, in: pane) } }
-                if pane.spot?.bucket == nil { Button("Permissions…") { files.permissions = .init(pane: pane, spot: spot, path: FilePath.join(pane.path, entry.name), entry: entry) }.disabled(entry.kind == .link || entry.mode == nil) }
+                if spot.isFileSystem { Button("Permissions…") { files.permissions = .init(pane: pane, spot: spot, path: FilePath.join(pane.path, entry.name), entry: entry) }.disabled(entry.kind == .link || entry.mode == nil) }
                 if pane.spot?.bucket != nil, entry.kind == .file {
                     Menu("Copy Link") {
                         Button("For 1 Hour") { files.copyLink(entry, in: pane, for: .seconds(3600)) }
@@ -238,6 +245,9 @@ private struct PlaceChoices: View {
         Divider()
         ForEach(files.buckets) { bucket in Button { files.open(.bucket(bucket), in: pane) } label: { Label(bucket.name, systemImage: FileSpot.bucket(bucket).symbol) } }
         Button("Add an S3 Bucket…") { files.bucketDraft = Bucket() }
+        Divider()
+        ForEach(files.drives) { drive in Button { files.open(.drive(drive), in: pane) } label: { Label(drive.name, systemImage: FileSpot.drive(drive).symbol) } }
+        Button("Add Google Drive or Dropbox…") { files.driveSetup = .init() }
     }
 }
 
@@ -408,7 +418,7 @@ private struct FileQuestions: ViewModifier {
     private func message(_ question: FilesModel.Question) -> String {
         switch question {
         case .delete(let spot, let folder, let entries):
-            "\(list(entries.map { $0.kind == .folder ? "\($0.name) and everything in it" : $0.name }))\n\nIn \(folder). \(spot.bucket == nil ? "A server has no Trash, so this can’t be undone." : "This can’t be undone, unless the bucket keeps old versions.")"
+            "\(list(entries.map { $0.kind == .folder ? "\($0.name) and everything in it" : $0.name }))\n\nIn \(folder). \(spot.afterDeleting)"
         case .replace(_, let there): "\(list(there))\n\nSkip copies only what isn’t there yet."
         case .overwrite(let edit): "Someone else changed \(edit.path) since you opened it. Replacing it loses their changes. If you don’t send yours, they stay in your editor."
         }

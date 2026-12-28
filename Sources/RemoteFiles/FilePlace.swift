@@ -16,6 +16,8 @@ public struct FileEntry: Hashable, Sendable, Identifiable {
     public var leadsToFolder = false
     /// The server sent a name that isn't valid UTF-8. It can be shown, but not named in a request.
     public var isUnreadable = false
+    /// A Google document. It has no size, can only be copied as an Office file, and not be replaced by one.
+    public var isExport = false
 
     public var id: String { name }
     public var opensAsFolder: Bool { kind == .folder || leadsToFolder }
@@ -44,10 +46,12 @@ public enum FileError: Error, Equatable {
     case badName(String)
 }
 
-/// Somewhere files are: this Mac, or a server. Paths are absolute and use `/`.
+/// Somewhere files are: this Mac, a server, a bucket or a cloud drive. Paths are absolute and use `/`.
 public protocol FilePlace: Sendable {
     /// The same for the same files.
     var id: String { get }
+    /// Whether `Readme` and `README` are the same file.
+    var ignoresCase: Bool { get }
     /// The folder to start in.
     func home() async throws -> String
     /// Without `.` and `..`.
@@ -74,6 +78,7 @@ public protocol FilePlace: Sendable {
 }
 
 extension FilePlace {
+    public var ignoresCase: Bool { false }
     public func tree(_ folder: String) async throws -> FileListing? { nil }
     public func deleteTree(_ folder: String) async throws -> Bool { false }
 }

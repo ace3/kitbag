@@ -1,14 +1,24 @@
 import Foundation
 import UniformTypeIdentifiers
 
+/// A place that can copy its own files.
+public protocol CopyingPlace: FilePlace {
+    /// Without the data passing through this Mac.
+    func copyInside(from path: String, to new: String, replacing: Bool) async throws
+}
+
+/// A place that can delete many things at once.
+protocol SweepingPlace: FilePlace {
+    /// Folders come after what was in them. Throws when it can't go on; returns what couldn't be deleted, with the reason.
+    func delete(_ items: [(path: String, isFolder: Bool)]) async throws -> [String: String]
+}
+
 /// A place whose files appear only when they are complete, and that can't change a part of one.
-public protocol ObjectPlace: FilePlace {
+public protocol ObjectPlace: CopyingPlace {
     /// `tag` stands for the exact source, so a later try can go on with the parts that arrived.
     func upload(to path: String, size: UInt64, tag: String, replacing: Bool) async throws -> any FileUpload
     /// Throws away the parts of an unfinished upload.
     func discardUpload(to path: String, tag: String) async
-    /// Without the data passing through this Mac.
-    func copyInside(from path: String, to new: String, replacing: Bool) async throws
 }
 
 public protocol FileUpload: Sendable {
@@ -21,7 +31,7 @@ public protocol FileUpload: Sendable {
 }
 
 /// The objects of a bucket, shown as files and folders. A folder is only the part of the names up to a slash.
-public final class S3Place: ObjectPlace {
+public final class S3Place: ObjectPlace, SweepingPlace {
     public let id: String
     public let account: S3Account
     private let tool: S3Tool
@@ -173,12 +183,13 @@ public final class S3Place: ObjectPlace {
     }
 
     /// Many at once. For a folder, only the empty object that some consoles make for it.
-    func delete(_ items: [(path: String, isFolder: Bool)]) async throws {
+    func delete(_ items: [(path: String, isFolder: Bool)]) async throws -> [String: String] {
         let objects = try items.map { item in
             let (bucket, key) = try object(item.path)
             return (bucket: bucket, key: key + (item.isFolder ? "/" : ""))
         }
         for (bucket, objects) in Dictionary(grouping: objects, by: \.bucket) { try await delete(objects.map(\.key), in: bucket) }
+        return [:]
     }
 
     private func delete(_ keys: [String], in bucket: String) async throws {
@@ -186,7 +197,7 @@ public final class S3Place: ObjectPlace {
         struct Answer: Decodable { struct Failure: Decodable { let Key: String?, Code: String?, Message: String? }; let Errors: [Failure]? }
         for start in stride(from: 0, to: keys.count, by: 1000) {
             try Task.checkCancellation()
-            let file = try Temporary(JSONEncoder().encode(Request(Objects: keys[start..<min(keys.count, start + 1000)].map { .init(Key: $0) })))
+            let file = try TemporaryFile(JSONEncoder().encode(Request(Objects: keys[start..<min(keys.count, start + 1000)].map { .init(Key: $0) })))
             let answer = try await tool.call("delete-objects", [("bucket", bucket), ("delete", "file://\(file.path)")], as: Answer.self)
             if let failure = answer.Errors?.first { throw failure.Code == "AccessDenied" ? FileError.denied : FileError.failed("“\(failure.Key ?? "")” couldn’t be deleted: \(failure.Message ?? failure.Code ?? "no reason given")") }
         }
@@ -233,16 +244,6 @@ public final class S3Place: ObjectPlace {
 
     // MARK: Data
 
-    /// A file that is gone when nothing uses it any more.
-    private final class Temporary: Sendable {
-        let path = FileManager.default.temporaryDirectory.path + "/kitbag-\(UUID().uuidString)"
-        init(_ data: Data? = nil) throws {
-            guard FileManager.default.createFile(atPath: path, contents: data ?? Data(), attributes: [.posixPermissions: 0o600]) else { throw FileError.failed("A temporary file couldn’t be made.") }
-        }
-        deinit { unlink(path) }
-        var data: Data { get throws { try Data(contentsOf: URL(fileURLWithPath: path)) } }
-    }
-
     public func reader(_ path: String) async throws -> any FileReader {
         let (bucket, key) = try object(path)
         // The first piece says everything about the file, and is all of most files.
@@ -258,7 +259,7 @@ public final class S3Place: ObjectPlace {
     }
 
     private func get(_ bucket: String, _ key: String, _ offset: UInt64, _ count: Int, tag: String?) async throws -> (Head, Data) {
-        let file = try Temporary()
+        let file = try TemporaryFile()
         do {
             let head = try await tool.call("get-object", [("bucket", bucket), ("key", key), ("range", "bytes=\(offset)-\(offset + UInt64(count) - 1)")] + (tag.map { [("if-match", $0)] } ?? []), file: file.path, timeout: .seconds(900), as: Head.self)
             return (head, try file.data)
@@ -342,20 +343,20 @@ public final class S3Place: ObjectPlace {
         func write(_ data: Data, piece: Int) async throws {
             guard let id else { single = data; return }
             struct Answer: Decodable { let ETag: String, ChecksumCRC32: String?, ChecksumCRC32C: String?, ChecksumCRC64NVME: String?, ChecksumSHA1: String?, ChecksumSHA256: String? }
-            let file = try Temporary(data)
+            let file = try TemporaryFile(data)
             let answer = try await place.tool.call("upload-part", [("bucket", bucket), ("key", key), ("upload-id", id), ("part-number", "\(piece + 1)"), ("body", file.path)], timeout: .seconds(900), as: Answer.self)
             parts[piece + 1] = Part(PartNumber: piece + 1, ETag: answer.ETag, ChecksumCRC32: answer.ChecksumCRC32, ChecksumCRC32C: answer.ChecksumCRC32C, ChecksumCRC64NVME: answer.ChecksumCRC64NVME, ChecksumSHA1: answer.ChecksumSHA1, ChecksumSHA256: answer.ChecksumSHA256)
         }
 
         func finish() async throws {
             guard let id else {
-                let file = try Temporary(single)
+                let file = try TemporaryFile(single)
                 try await place.tool.call("put-object", [("bucket", bucket), ("key", key), ("body", file.path), ("content-type", type)] + condition, timeout: .seconds(900))
                 return
             }
             struct List: Encodable { let Parts: [Part] }
             let list = parts.values.sorted { $0.PartNumber < $1.PartNumber }.map { part in var part = part; part.Size = nil; return part }
-            let file = try Temporary(JSONEncoder().encode(List(Parts: list)))
+            let file = try TemporaryFile(JSONEncoder().encode(List(Parts: list)))
             try await place.tool.call("complete-multipart-upload", [("bucket", bucket), ("key", key), ("upload-id", id), ("multipart-upload", "file://\(file.path)")] + condition, timeout: .seconds(600))
             await place.ledger.set(tag, nil)
         }

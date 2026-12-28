@@ -7,11 +7,16 @@
 <key>CFBundleExecutable</key><string>Kitbag</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.11</string>
-<key>CFBundleVersion</key><string>12</string>
+<key>CFBundleShortVersionString</key><string>1.12</string>
+<key>CFBundleVersion</key><string>13</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSDesktopFolderUsageDescription</key><string>Kitbag needs this for what you open here: the Files page, Disk Usage, or a program in its terminal.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Kitbag needs this for what you open here: the Files page, Disk Usage, or a program in its terminal.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Kitbag needs this for what you open here: the Files page, Disk Usage, or a program in its terminal.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>Kitbag needs this for what you open here: the Files page, Disk Usage, or a program in its terminal.</string>
+<key>NSNetworkVolumesUsageDescription</key><string>Kitbag needs this for what you open here: the Files page, Disk Usage, or a program in its terminal.</string>
 <key>NSAppleEventsUsageDescription</key><string>Kitbag opens a terminal tab and types the ssh command when you click Connect. Programs you run in its terminal can ask for this too.</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>

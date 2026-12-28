@@ -199,7 +199,7 @@ All of these need no key and returned an IDR rate when checked.
 - Folder sync goes one way, compares size and time, and always shows a preview.
 - Snippets are Markdown files in a folder the user picks, one for each snippet (built for 1.10). The import follows [SnippetsLab's documented JSON](https://www.renfei.org/snippets-lab/manual/mac/tips-and-tricks/json-import.html).
 - The terminal also runs the user's own shell on the Mac (built for 1.10). Split panes and a window on a global shortcut are not decided.
-- A disk usage view comes in a later release.
+- The disk usage view (built for 1.12) has rings and a list. [GrandPerspective](https://sourceforge.net/projects/grandperspectiv/) is GPL version 2 and Kitbag is MIT, so only ideas from its public help pages were used: [count hard links once and use the space really taken](https://grandperspectiv.sourceforge.net/HelpDocumentation/HowToExplainSizeDifferences.html). Its code was not read.
 
 ## Not verified
 

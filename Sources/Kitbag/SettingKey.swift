@@ -34,6 +34,7 @@ enum SettingKey {
     /// Where the calculator's sheets are, such as `~/Documents/Sheets`.
     static let sheetFolder = "sheetFolder"
     static let sheetListWidth = "sheetListWidth"
+    static let diskListWidth = "diskListWidth"
     /// What the quick calculation says.
     static let quickCalculation = "quickCalculation"
     /// The keys that open the calculator window in any app. See `HotKey.saved`.

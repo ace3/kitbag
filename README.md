@@ -11,6 +11,8 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 - **Knows routes.** Direct, through a jump host, or through Cloudflare (`cloudflared access`). The Auto route goes straight to a server while you are on its network, and the other way when you aren't.
 - **Tests each hop.** You see whether the jump host, the host key or the login is the problem.
 - **Built-in terminal.** Connect in tabs inside the app, or in iTerm or Terminal. It can keep a session in tmux or screen on the server and rejoin it after the connection drops.
+- **Files.** Browse a server next to your Mac and copy files and folders both ways over SFTP, through the same routes and keys as `ssh`. Copies can pause and go on after a lost connection. Edit a server's file in your own editor; each save goes back.
+- **Google Cloud machines.** Pick one from the list of your installed `gcloud`, and it becomes an ordinary host, also through Google's tunnel.
 - **Encrypted key vault.** Private keys live in one encrypted file. Unlocking it lends them to macOS's `ssh-agent`, so they work in every program. It can sync through Dropbox, iCloud Drive or an S3 bucket.
 - **Secrets.** The same vault keeps passwords, tokens and other values as JSON, at paths such as `myapp/staging/db`, with their last 10 versions. It imports `.env` files, JSON, and what HashiCorp Vault's `vault kv get -format=json` prints.
 - **Passwords.** Logins with one-time codes, custom fields and a password generator, in the same vault. A Chrome extension fills them when you click it, and does nothing otherwise, so it can run next to 1Password or LastPass. Imports CSV files from other password managers.
@@ -37,11 +39,11 @@ shasum -a 256 -c Kitbag.zip.sha256
 
 ## Guide
 
-**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the terminal, the key vault, secrets, passwords, AI agents and sync.
+**[Read the guide](docs/GUIDE.md)** for hosts, routes, connection tests, the terminal, files, the key vault, secrets, passwords, AI agents and sync.
 
 ## Privacy
 
-The app has no analytics and no update check. It makes no network requests itself; it runs tools you already have: `ssh`, `ssh-keygen`, `ssh-add`, `cloudflared` and, for S3 sync, `aws`. Vault sync uploads only the encrypted file.
+The app has no analytics and no update check. It makes no network requests itself; it runs tools you already have: `ssh`, `ssh-keygen`, `ssh-add`, `cloudflared`, `aws` for S3 sync, and `gcloud` for Google Cloud machines. Vault sync uploads only the encrypted file.
 
 The vault's code hasn't had an independent security review. How it encrypts is described in [the guide](docs/GUIDE.md#how-the-vault-is-encrypted).
 

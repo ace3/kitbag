@@ -1,5 +1,6 @@
 import AgentAccess
 import AppKit
+import RemoteFiles
 import SSHConfigKit
 import SSHRuntime
 import SSHVault
@@ -53,7 +54,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files
 
     var id: Self { self }
 
@@ -69,6 +70,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .doctor: "Doctor"
         case .terminal: "Terminal"
         case .logins: "Passwords"
+        case .files: "Files"
         }
     }
 
@@ -84,6 +86,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .doctor: "stethoscope"
         case .terminal: "apple.terminal"
         case .logins: "person.badge.key"
+        case .files: "folder"
         }
     }
 }
@@ -117,7 +120,7 @@ struct NamePrompt: Identifiable {
 }
 
 enum Sheet: String, Identifiable {
-    case newHost, review, backups
+    case newHost, googleCloud, review, backups
     var id: Self { self }
 }
 
@@ -146,6 +149,7 @@ final class AppModel {
     let browser: BrowserModel
     var isSettingUpChrome = false
     let terminals = TerminalsModel()
+    let files: FilesModel
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
 
@@ -212,10 +216,16 @@ final class AppModel {
         vault = VaultModel(home: home, defaults: defaults)
         agents = AgentsModel(vault: vault, home: home, defaults: defaults)
         browser = BrowserModel(vault: vault, home: home, defaults: defaults)
+        files = FilesModel(home: home)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
         browser.showVault = { [weak self] in
             self?.openWindow()
             self?.page = .logins
+        }
+        files.show = { [weak self] in self?.notice = $0 }
+        files.connect = { [weak self] in
+            guard let self else { throw FileError.failed("Kitbag is quitting.") }
+            return try await openFiles(on: $0)
         }
         agents.savedHosts = { [weak self] in Set(self?.loaded?.config.aliases ?? []) }
         agents.findTarget = { [weak self] in
@@ -698,14 +708,49 @@ final class AppModel {
     }
 
     private func canConnect(to alias: String) -> Bool {
-        if loaded?.config.aliases.contains(alias) == true { return true }
-        let message = switch host(named: alias) {
+        guard let message = whyNoConnection(to: alias) else { return true }
+        notice = Notice(title: "Can’t Connect to “\(alias)”", message: message)
+        return false
+    }
+
+    private func whyNoConnection(to alias: String) -> String? {
+        if loaded?.config.aliases.contains(alias) == true { return nil }
+        return switch host(named: alias) {
         case nil: "It is no longer in your SSH config."
         case let host? where host.isDisabled: "The host is turned off. Turn it on and save first."
         default: "ssh only knows saved hosts. Review and save your changes first."
         }
-        notice = Notice(title: "Can’t Connect to “\(alias)”", message: message)
-        return false
+    }
+
+    /// Shows the host on the right of the Files page, next to this Mac.
+    func browseFiles(_ alias: String) {
+        finishEditing()
+        guard canConnect(to: alias) else { return }
+        page = .files
+        files.start()
+        files.open(.server(alias), in: files.right)
+    }
+
+    /// The hosts that ssh knows, for the menus of the Files page.
+    var fileHosts: [String] { inventory?.hosts.filter { !$0.isDisabled }.map(\.alias) ?? [] }
+
+    /// A connection for the Files page. A key that asks before each use is approved here, once for the connection.
+    private func openFiles(on alias: String) async throws -> SFTPPlace {
+        if let message = whyNoConnection(to: alias) { throw FileError.failed(message) }
+        do {
+            let target = try await RemoteTarget.find(alias, configPath: isUserConfig ? nil : configPath, home: home)
+            let keys = vault.keys(at: target.keyFiles)
+            var agent: PrivateAgent?
+            if let key = keys.first(where: \.asksFirst) {
+                guard await UserCheck.isPresent("use the key “\(key.name)” for the files of “\(alias)”") else { throw FileError.failed("You didn’t allow the key “\(key.name)”.") }
+                agent = try await PrivateAgent(with: keys, lifetime: .seconds(180))
+            }
+            // Long enough to sign in to Cloudflare in the browser.
+            let result: Result<SFTPPlace, Error>
+            do { result = .success(try await SFTPPlace.connect(alias, target.sftpArguments(agent: agent?.socket), timeout: .seconds(150))) } catch { result = .failure(error) }
+            await agent?.stop()
+            return try result.get()
+        } catch let error as ConfigRejected { throw FileError.failed("ssh can’t use this host: \(error.message)") }
     }
 
     /// Connects on the Terminal page, in a new tab or again in that of an ended session.

@@ -3,7 +3,7 @@ import AppKit
 
 /// Debug builds only: `KITBAG_SNAPSHOT=/path/to.png` writes the window to an image and quits.
 /// `KITBAG_SHOW` sets it up first, such as `host=web1,tab=file`, `group=work`, `page=doctor` or
-/// `search=web`. `click=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
+/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
 /// like the mouse and keyboard, `press=Name` and `field=Name` use the control VoiceOver calls that, `menu=Edit>Redo` picks a menu item, `choose=Off` one of a menu opened by `press`, `wait=1` waits, and the state after each is printed. Add `-appearance light` or `-appearance dark` to choose the look.
 enum WindowSnapshot {
     static func runIfAsked(_ model: AppModel) {
@@ -19,6 +19,7 @@ enum WindowSnapshot {
                 case "tab": model.panelTab = PanelTab(rawValue: pair[1]) ?? .settings
                 case "page": model.page = SidebarPage(rawValue: pair[1]) ?? .hosts
                 case "filter": model.filter = pair[1]
+                case "browse": model.browseFiles(pair[1])
                 case "search":
                     model.searchQuery = pair[1]
                     model.isSearching = true
@@ -30,13 +31,13 @@ enum WindowSnapshot {
                 MainActor.assumeIsolated { openMenu = menu }
             }
             // Clicks only reach the front app.
-            if environment["KITBAG_SHOW"]?.contains("click=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose="].contains(where: part.hasPrefix) {
+            if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "double="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
                 try? await Task.sleep(for: .milliseconds(220))
-                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
+                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/files:\(model.files.summary)/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
             }
             try? await Task.sleep(for: .seconds(1.2))
             while model.isCheckingCloudflare { try? await Task.sleep(for: .milliseconds(50)) }
@@ -118,6 +119,15 @@ enum WindowSnapshot {
             menu.performActionForItem(at: index)
             return
         }
+        if step.hasPrefix("go=") || step.hasPrefix("pick=") || step.hasPrefix("permit=") {
+            let files = KitbagApp.model.files, parts = value.split(separator: ":", maxSplits: 1).map(String.init), pane = parts[0] == "left" ? files.left : files.right
+            if step.hasPrefix("permit="), let spot = pane.spot, let entry = pane.shown.first(where: { $0.name == parts[1] }) {
+                files.permissions = .init(pane: pane, spot: spot, path: "\(pane.path)/\(entry.name)", entry: entry)
+                return
+            }
+            if step.hasPrefix("go=") { files.go(to: parts[1], in: pane) } else { pane.selection = Set(parts[1].split(separator: "+").map(String.init)) }
+            return
+        }
         if step.hasPrefix("import=") { return await KitbagApp.model.vault.importLogins(URL(fileURLWithPath: String(step.dropFirst(7)))) }
         if step.hasPrefix("screen=") {
             let text = KitbagApp.model.terminals.selected?.screen.text ?? "none"
@@ -165,18 +175,23 @@ enum WindowSnapshot {
             step = "click="
             value = "\(frame.midX - window.frame.minX):\(frame.midY - top)"
         }
-        if step.hasPrefix("click=") {
+        if step.hasPrefix("click=") || step.hasPrefix("double=") {
+            let isDouble = step.hasPrefix("double=")
             let window = front ?? window
             let point = value.split(separator: ":").compactMap { Double($0) }
             let location = NSPoint(x: point[0], y: window.frame.height - point[1])
-            func post(_ type: NSEvent.EventType, _ delay: Double) {
+            func post(_ type: NSEvent.EventType, _ delay: Double, _ count: Int = 1) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                     NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                                       context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0).map { NSApp.postEvent($0, atStart: false) }
+                                       context: nil, eventNumber: 1, clickCount: count, pressure: type == .leftMouseDown ? 1 : 0).map { NSApp.postEvent($0, atStart: false) }
                 }
             }
             post(.leftMouseDown, 0)
             post(.leftMouseUp, 0.05)
+            if isDouble {
+                post(.leftMouseDown, 0.1, 2)
+                post(.leftMouseUp, 0.15, 2)
+            }
             return
         }
         let named: [String: (String, UInt16, NSEvent.ModifierFlags)] = [

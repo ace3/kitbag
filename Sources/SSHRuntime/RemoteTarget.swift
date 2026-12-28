@@ -37,7 +37,12 @@ public struct RemoteTarget: Sendable, Equatable {
     /// Runs one command there without a terminal. It opens nothing else, changes no known host, and asks nothing.
     /// With `agent`, the socket of an ssh-agent to ask instead of the user's own.
     public func arguments(running command: String, agent: String? = nil) -> [String] {
-        let options = ConnectionTest.quietOptions + ["LogLevel=ERROR", "KnownHostsCommand=none", "ForkAfterAuthentication=no", "StdinNull=yes", "Tunnel=no"]
+        sshArguments(["StdinNull=yes"], command: command, agent: agent)
+    }
+
+    /// The first value of an option wins, so `special` comes before the usual ones.
+    public func sshArguments(_ special: [String], command: String, agent: String?) -> [String] {
+        let options = special + ConnectionTest.quietOptions + ["LogLevel=ERROR", "KnownHostsCommand=none", "ForkAfterAuthentication=no", "Tunnel=no"]
         return LoginShell.arguments(["/usr/bin/ssh"] + (configPath.map { ["-F", $0] } ?? []) + options.flatMap { ["-o", $0] } + ["--", alias, command], agent: agent)
     }
 }
@@ -45,9 +50,11 @@ public struct RemoteTarget: Sendable, Equatable {
 /// Starts a program as a terminal would. An app opened from the Finder doesn't know the user's PATH, which
 /// a `ProxyCommand` such as `cloudflared …` needs.
 public enum LoginShell {
+    public static let script = "exec \"$0\" \"$@\""
+
     /// The program and its arguments stay separate words, so nothing in them is read as shell code.
     public static func arguments(_ command: [String], agent: String? = nil) -> [String] {
         // Set last, because the user's shell files may name an agent of their own.
-        ["/bin/zsh", "-l", "-c", "exec \"$0\" \"$@\""] + ["/usr/bin/env"] + (agent.map { ["SSH_AUTH_SOCK=\($0)"] } ?? []) + command
+        ["/bin/zsh", "-l", "-c", script] + ["/usr/bin/env"] + (agent.map { ["SSH_AUTH_SOCK=\($0)"] } ?? []) + command
     }
 }

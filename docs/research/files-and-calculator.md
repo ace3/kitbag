@@ -194,10 +194,11 @@ All of these need no key and returned an IDR rate when checked.
 - Google Drive and Dropbox only through an `rclone` that the user installs. FTP and WebDAV stay out.
 - The calculator starts without currency, units, dates and time zones, so it needs no rates.
 - Its sheets are plain text files in a folder the user picks. It gets a small window on a global shortcut.
+- `ssh -s host sftp` works on real servers, through `cloudflared`, a jump host and Google's IAP tunnel (tested for 1.8).
+- A disk usage view comes in a later release.
 
 ## Not verified
 
-- `ssh -s host sftp` against a real server, a jump host or `cloudflared`. Only the protocol itself was tested, against a local `sftp-server`.
 - Any mount. `rclone nfsmount`, WebDAV, macFUSE and FUSE-T were not run on macOS 15 or 26.
 - Whether an ad hoc signed File Provider extension loads. Apple's documents neither promise nor rule it out.
 - Apple forum threads about FSKit and free accounts could not be opened. The FSKit conclusion rests on the capability table and TN3125.

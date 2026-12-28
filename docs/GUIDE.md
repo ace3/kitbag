@@ -7,6 +7,8 @@
 - [Choose how a host connects](#choose-how-a-host-connects)
 - [Connect and test](#connect-and-test)
 - [Use the built-in terminal](#use-the-built-in-terminal)
+- [Copy and edit files on a server](#copy-and-edit-files-on-a-server)
+- [Add a Google Cloud machine](#add-a-google-cloud-machine)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
 - [Keep passwords in the vault](#keep-passwords-in-the-vault)
@@ -104,6 +106,36 @@ It runs the same `ssh` with the same config, so routes, keys and questions such 
 **Keys that ask before each use** work here, after Touch ID. For such a connection, agent forwarding and shared connections are off, so nothing else can use the key.
 
 **What a server can do.** Programs there can put text on your clipboard, which tmux uses to copy. You can turn that off in the settings. They can never read your clipboard, and only web links open with a ⌘-click.
+
+## Copy and edit files on a server
+
+Choose **Browse Files** in a host's **…** menu, or press ⇧⌘B. The **Files** page (⌥⌘F) shows this Mac on the left and the server on the right. The button above each side can show any other host, so you can also copy from one server to another.
+
+![This Mac and a server side by side](images/files.png)
+
+- **Copy:** select files or folders and click the arrow above them, or drag them to the other side. Files from the Finder can be dropped here too. Dragging from a server to the Finder doesn't work; drag to the Mac side instead.
+- **If a file is already there,** the app asks whether to replace it, skip it or cancel. Nothing is replaced before you answer.
+- **Transfers** appear at the bottom. You can pause and resume them. If the connection breaks, click the arrow in its row; the copy goes on from where it stopped. A file gets its real name only once it is complete. Until then it is called something like `.photo.jpg.kitbag-1a2b3c4d5e6f7a8b`.
+- **Links** to files are copied as the files they lead to. Links to folders are left out, and the transfer says so.
+
+**Edit:** double-click a file on a server. A copy opens in your text editor, and each time you save, it goes back to the server. If someone else changed the server's file meanwhile, the app asks before it replaces it. Choose the editor under **…** › **Edit With**. The app always uses that editor, never the program a file asks for, because a file from a server could be made to run something. Files over 50 MB have to be copied instead.
+
+**Other actions** are in the menu you get with a right click: rename, permissions, copy the path, delete. On this Mac, deleting moves to the Trash. A server has no Trash, so the app asks first and then deletes for good.
+
+It needs a server that offers SFTP, which nearly all SSH servers do, and a login with a key. It can't ask for a password or accept a new host key, so connect to a new server once in the terminal first. A key set to **Ask before each use** needs one approval per connection. Connections close when neither side shows the server, or after 15 minutes without use.
+
+AI agents can't use this page.
+
+## Add a Google Cloud machine
+
+You need Google's [gcloud](https://cloud.google.com/sdk/docs/install), signed in with `gcloud auth login`.
+
+1. Choose **File › New Host From Google Cloud…**. The app lists the machines of your current project. For another one, type its project ID and click **List Machines**.
+2. Pick a machine, and change its name if you like.
+3. Leave **Sign in once with gcloud now** on the first time. It runs the command shown there, which makes a key if you have none, puts its public part on Google Cloud, and remembers the machine's own key.
+4. Click **Add**, then **Review and Save**.
+
+From then on it is an ordinary host for the terminal, tests, files and agents. The app takes the user name and the way there from what `gcloud compute ssh` itself would do: straight to a public address, or through Google's tunnel (IAP) if there is none. If a public address changes later, edit the host's address or add the machine again. Machines that want a new certificate for each sign-in aren't supported.
 
 ## Move your keys into the vault
 
@@ -301,6 +333,8 @@ Press ⌘, to open them.
 | ⌘D | Duplicate the host |
 | ⌘1 to ⌘9 | Hosts, Known Hosts, Keys, Vault, Secrets, Agents, Tunnels, Doctor, Terminal |
 | ⌘0 | Passwords |
+| ⌥⌘F | Files |
+| ⇧⌘B | Browse the files of the selected host |
 | ⌘T, ⌘W | In the terminal: new tab with the same host, close tab |
 | ⇧⌘[, ⇧⌘] | In the terminal: previous or next tab |
 | ⌘F, ⌘+, ⌘- | In the terminal: find, bigger or smaller text |

@@ -329,7 +329,10 @@ final class FilesModel {
 
     private func run(_ transfer: FileTransfer) {
         transfer.state = transfer.replaces == nil ? .preparing : .running
+        let old = transfer.task
         transfer.task = Task {
+            // After a pause: two runs must not write the same file.
+            await old?.value
             let watch = Task { while !Task.isCancelled { transfer.look(); try? await Task.sleep(for: .milliseconds(250)) } }
             defer { watch.cancel() }
             do {
@@ -368,10 +371,8 @@ final class FilesModel {
     /// Goes on after a pause or a problem.
     func resume(_ transfer: FileTransfer) {
         guard transfer.canResume else { return }
-        let old = transfer.task
         transfer.state = .waiting
-        // Two runs must not write the same file.
-        Task { await old?.value; pump() }
+        pump()
     }
 
     /// Stops it and removes the parts. Files that are complete stay.

@@ -345,14 +345,15 @@ private struct GoMenu: View {
     let spaces: [HostSpace]
     let hasFiles: Bool
 
-    private static func shortcut(_ page: SidebarPage, _ index: Int) -> KeyboardShortcut {
+    private static func shortcut(_ page: SidebarPage) -> KeyboardShortcut {
         switch page {
         case .files: KeyboardShortcut("f", modifiers: [.command, .option])
         case .connections: KeyboardShortcut("k", modifiers: [.command, .option])
         case .snippets: KeyboardShortcut("s", modifiers: [.command, .option])
         case .calculator: KeyboardShortcut("c", modifiers: [.command, .option])
         case .disk: KeyboardShortcut("u", modifiers: [.command, .option])
-        default: KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command)
+        // The tenth is ⌘0. There are no digits after that.
+        default: KeyboardShortcut(KeyEquivalent(Character("\((SidebarPage.allCases.firstIndex(of: page)! + 1) % 10)")), modifiers: .command)
         }
     }
 
@@ -364,10 +365,10 @@ private struct GoMenu: View {
             Button("Enclosing Folder") { files.goUp(files.active) }.keyboardShortcut(.upArrow, modifiers: .command)
             Divider()
         }
-        ForEach(Array(SidebarPage.allCases.enumerated()), id: \.element) { index, page in
-            Button(page.title) { model.page = page }
-                // The tenth is ⌘0. There are no digits after that.
-                .keyboardShortcut(Self.shortcut(page, index))
+        ForEach(PageGroup.allCases) { group in
+            Section(group.rawValue) {
+                ForEach(group.pages) { page in Button(page.title) { model.page = page }.keyboardShortcut(Self.shortcut(page)) }
+            }
         }
         Divider()
         ForEach(Array(spaces.prefix(9).enumerated()), id: \.element.id) { index, space in

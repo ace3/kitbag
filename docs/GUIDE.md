@@ -133,12 +133,14 @@ Choose **Browse Files** in a host's **…** menu, or press ⇧⌘B. The **Files*
 - **Move around:** double-click a folder to open it, and **..** at the top of the list to leave it. The arrows next to the path go back, forward and up; so do ⌘[, ⌘] and ⌘↑. You can also click the path and type another one.
 - **Copy:** select files or folders and click the arrow above them, or drag them to the other side. Files from the Finder can be dropped here too. Dragging from a server to the Finder doesn't work; drag to the Mac side instead.
 - **If a file is already there,** the app asks whether to replace it, skip it or cancel. Nothing is replaced before you answer.
-- **Transfers** appear at the bottom. You can pause and resume them. If the connection breaks, click the arrow in its row; the copy goes on from where it stopped. A file gets its real name only once it is complete. Until then it is called something like `.photo.jpg.kitbag-1a2b3c4d5e6f7a8b`.
+- **Copies** appear at the bottom, under **Activity**. You can pause and resume them. If the connection breaks, click the arrow in its row; the copy goes on from where it stopped. A file gets its real name only once it is complete. Until then it is called something like `.photo.jpg.kitbag-1a2b3c4d5e6f7a8b`.
 - **Links** to files are copied as the files they lead to. Links to folders are left out, and the transfer says so.
 
 **Edit:** double-click a file on a server. A copy opens in your text editor, and each time you save, it goes back to the server. If someone else changed the server's file meanwhile, the app asks before it replaces it. Choose the editor under **…** › **Edit With**. The app always uses that editor, never the program a file asks for, because a file from a server could be made to run something. Files over 50 MB have to be copied instead.
 
 **Other actions** are in the menu you get with a right click: rename, permissions, copy the path, delete. On this Mac, deleting moves to the Trash. A server has no Trash, so the app asks first and then deletes for good.
+
+**What is running:** a light moves along the top of a side while something happens there. Files that are being deleted or renamed show a spinner instead of their icon. Whatever takes longer than a moment also gets a row under **Activity**, with the time so far. The number next to **Files** in the sidebar counts what is running, so you can look at another page meanwhile. The **×** in the row stops a deletion. What is deleted by then stays deleted. If you quit while something runs, the app asks first.
 
 It needs a server that offers SFTP, which nearly all SSH servers do, and a login with a key. It can't ask for a password or accept a new host key, so connect to a new server once in the terminal first. A key set to **Ask before each use** needs one approval per connection. Connections close when neither side shows the server, or after 15 minutes without use.
 

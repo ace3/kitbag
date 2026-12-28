@@ -33,7 +33,7 @@ It is free and open source, and needs no account. What you make with it stays in
 
 ### Files
 
-- **Servers.** Browse a server next to your Mac and copy both ways over SFTP, through the same routes and keys as `ssh`. Copies can pause, and go on after a lost connection. Edit a server's file in your own editor; each save goes back.
+- **Servers.** Browse a server next to your Mac and copy both ways over SFTP, through the same routes and keys as `ssh`. Copies can pause, and go on after a lost connection. Edit a server's file in your own editor; each save goes back. You always see what is running.
 - **S3 buckets.** Amazon S3 and services that work like it, such as Backblaze B2, Cloudflare R2 or MinIO. Sign in with a profile of the `aws` command or an access key from the vault. A file can get a link that runs out.
 - **Google Drive and Dropbox.** Through [rclone](https://rclone.org/), a free command you install. It signs in with your browser and keeps the sign-in itself.
 - **Connections.** One page to change, rename or delete your drives and buckets.

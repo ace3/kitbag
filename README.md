@@ -2,7 +2,7 @@
 
 # Kitbag
 
-One native Mac app for everyday work with servers and files: SSH hosts, a terminal, a file browser for servers and S3, folder sync, an encrypted vault, snippets, a calculator and a view of what fills your disk.
+One native Mac app for everyday work with servers and files: SSH hosts, a terminal, a file browser for servers, S3, Google Drive and Dropbox, folder sync, an encrypted vault, snippets, a calculator and a view of what fills your disk.
 
 It is free and open source, and needs no account. What you make with it stays in ordinary files: your real `~/.ssh/config`, Markdown snippets and text sheets.
 
@@ -11,7 +11,7 @@ It is free and open source, and needs no account. What you make with it stays in
 | | |
 | --- | --- |
 | ![A terminal tab split into three panes](docs/images/terminal.png) | ![This Mac and a server side by side](docs/images/files.png) |
-| **Terminal** with tabs, split panes and a window over any app | **Files** on servers and in S3 buckets, next to your Mac |
+| **Terminal** with tabs, split panes and a window over any app | **Files** on servers, in S3 buckets and in cloud drives, next to your Mac |
 | ![A sheet with answers next to each line](docs/images/calculator.png) | ![Rings that show what fills a folder](docs/images/disk-usage.png) |
 | **Calculator** that you type in like notes | **Disk usage** as rings and as a list |
 
@@ -35,7 +35,8 @@ It is free and open source, and needs no account. What you make with it stays in
 
 - **Servers.** Browse a server next to your Mac and copy both ways over SFTP, through the same routes and keys as `ssh`. Copies can pause, and go on after a lost connection. Edit a server's file in your own editor; each save goes back.
 - **S3 buckets.** Amazon S3 and services that work like it, such as Backblaze B2, Cloudflare R2 or MinIO. Sign in with a profile of the `aws` command or an access key from the vault. A file can get a link that runs out.
-- **Folder sync.** Make a folder on a Mac, server or bucket like another one. You see every copy, replacement and deletion first, and can leave out any of them.
+- **Google Drive and Dropbox.** Through [rclone](https://rclone.org/), a free command you install. It signs in with your browser and keeps the sign-in itself.
+- **Folder sync.** Make a folder on a Mac, server, bucket or cloud drive like another one. You see every copy, replacement and deletion first, and can leave out any of them.
 - **Disk usage.** See what fills a disk or a folder, and move what you don't need to the Trash.
 
 ### Vault
@@ -74,7 +75,7 @@ shasum -a 256 -c Kitbag.zip.sha256
 
 ## Privacy
 
-The app has no analytics and no update check. It makes no network requests itself; it runs tools you already have: `ssh`, `ssh-keygen`, `ssh-add`, `cloudflared`, `aws` for S3 buckets and vault sync, and `gcloud` for Google Cloud machines. Its terminal runs your own shell and whatever you start there. Vault sync uploads only the encrypted file.
+The app has no analytics and no update check. It makes no network requests itself; it runs tools you already have: `ssh`, `ssh-keygen`, `ssh-add`, `cloudflared`, `aws` for S3 buckets and vault sync, `rclone` for Google Drive and Dropbox, and `gcloud` for Google Cloud machines. Its terminal runs your own shell and whatever you start there. Vault sync uploads only the encrypted file.
 
 The vault's code hasn't had an independent security review. How it encrypts is described in [the guide](docs/GUIDE.md#how-the-vault-is-encrypted).
 

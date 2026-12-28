@@ -54,7 +54,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, snippets
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, snippets, calculator
 
     var id: Self { self }
 
@@ -72,6 +72,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .logins: "Passwords"
         case .files: "Files"
         case .snippets: "Snippets"
+        case .calculator: "Calculator"
         }
     }
 
@@ -89,6 +90,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .logins: "person.badge.key"
         case .files: "folder"
         case .snippets: "text.page"
+        case .calculator: "plus.forwardslash.minus"
         }
     }
 }
@@ -153,6 +155,8 @@ final class AppModel {
     let terminals = TerminalsModel()
     let files: FilesModel
     let snippets: SnippetsModel
+    let calculator: CalculatorModel
+    let quickCalculator: QuickCalculator
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
 
@@ -221,6 +225,8 @@ final class AppModel {
         browser = BrowserModel(vault: vault, home: home, defaults: defaults)
         files = FilesModel(home: home)
         snippets = SnippetsModel(home: home, defaults: defaults)
+        calculator = CalculatorModel(home: home, defaults: defaults)
+        quickCalculator = QuickCalculator(defaults: defaults)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
         browser.showVault = { [weak self] in
             self?.openWindow()
@@ -228,6 +234,8 @@ final class AppModel {
         }
         files.show = { [weak self] in self?.notice = $0 }
         snippets.show = { [weak self] in self?.notice = $0 }
+        calculator.show = { [weak self] in self?.notice = $0 }
+        quickCalculator.model = self
         files.connect = { [weak self] in
             guard let self else { throw FileError.failed("Kitbag is quitting.") }
             return switch $0 {
@@ -274,7 +282,7 @@ final class AppModel {
     }
 
     /// Agents and Chrome need the app while its window is closed.
-    var staysInMenuBar: Bool { agents.isOn || browser.isOn }
+    var staysInMenuBar: Bool { agents.isOn || browser.isOn || quickCalculator.hotKey != nil }
 
     // MARK: Loading
 

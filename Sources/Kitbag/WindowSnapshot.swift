@@ -3,12 +3,13 @@ import AppKit
 
 /// Debug builds only: `KITBAG_SNAPSHOT=/path/to.png` writes the window to an image and quits.
 /// `KITBAG_SHOW` sets it up first, such as `host=web1,tab=file`, `group=work`, `page=doctor` or
-/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `snippets=/folder` uses a folder of snippets, `snippet=a.md` opens one, `code=text` changes its code and `bring=/file.json` imports. `connect=web1` opens a terminal, `connect=mac` one on this Mac. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
+/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `snippets=/folder` uses a folder of snippets, `snippet=a.md` opens one, `code=text` changes its code and `bring=/file.json` imports. `sheets=/folder` uses a folder of sheets, `sheet=a.txt` opens one, `type=text` sets what the calculator says (`|` is a new line) and `hotkey=8:1572864:C` or `hotkey=press` sets or presses the shortcut. `connect=web1` opens a terminal, `connect=mac` one on this Mac. `click=400:114`, `double=400:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
 /// like the mouse and keyboard, `press=Name` and `field=Name` use the control VoiceOver calls that, `menu=Edit>Redo` picks a menu item, `choose=Off` one of a menu opened by `press`, `wait=1` waits, and the state after each is printed. Add `-appearance light` or `-appearance dark` to choose the look.
 enum WindowSnapshot {
     static func runIfAsked(_ model: AppModel) {
         let environment = ProcessInfo.processInfo.environment
         guard let path = environment["KITBAG_SNAPSHOT"] else { return }
+        SheetTextView.pasteboard = NSPasteboard(name: .init("KitbagTest"))
         Task {
             while model.inventory == nil, model.loadError == nil { try? await Task.sleep(for: .milliseconds(20)) }
             for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") {
@@ -32,12 +33,12 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "bring=", "code=", "connect="].contains(where: part.hasPrefix) {
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "bring=", "code=", "connect="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
                 try? await Task.sleep(for: .milliseconds(220))
-                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/files:\(model.files.summary)/snippets:\(model.snippets.phase) \(model.snippets.snippets.map(\.path)) open:\(model.snippets.open?.snippet.path ?? "-")/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)\($0.place)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
+                print("\(part): active=\(NSApp.isActive) key=\(NSApp.keyWindow != nil) page=\(model.page) group=\(model.currentSpace?.name ?? "-") host=\(model.selectedHost?.alias ?? "-") searching=\(model.isSearching) tab=\(model.panelTab) filter=\(model.filter) sheet=\(model.sheet?.rawValue ?? "-") notice=\(model.notice.map { "\($0.title): \($0.message)" } ?? "-") vault=\(model.vault.phase)/\(model.vault.items.map(\.name))/secrets:\(model.vault.secrets.map(\.path))/logins:\(model.vault.logins.map(\.content.title))/chrome:\(model.browser.isOn)\(model.browser.problem ?? "")/ssh:\(model.vault.available.count)/\(model.vault.syncState)/\(model.vault.notice.map { "\($0.title): \($0.message)" } ?? "-") agents=\(model.agents.isOn)/\(model.vault.sharedFolders)/asking:\(model.agents.current != nil)+\(model.agents.waitingCount)/log:\(model.agents.entries.map(\.outcome.rawValue))/\(model.agents.problem ?? "-")/files:\(model.files.summary)/snippets:\(model.snippets.phase) \(model.snippets.snippets.map(\.path)) open:\(model.snippets.open?.snippet.path ?? "-")/sheets:\(model.calculator.phase) \(model.calculator.texts.keys.sorted()) open:\(model.calculator.open.title) quick:\(model.calculator.quick.text.debugDescription) copied:\(SheetTextView.pasteboard.string(forType: .string) ?? "-") key:\(model.quickCalculator.hotKey?.text ?? "-") \(model.quickCalculator.problem ?? "")/term:\(model.terminals.sessions.map { "\($0.alias) \($0.phase) \($0.title)\($0.place)" }) conflicts=\(model.conflicts.count) changes=\(changes(model))"); fflush(stdout)
             }
             try? await Task.sleep(for: .seconds(1.2))
             while model.isCheckingCloudflare { try? await Task.sleep(for: .milliseconds(50)) }
@@ -57,6 +58,7 @@ enum WindowSnapshot {
     private static var front: NSWindow? {
         // A question from an agent floats over everything.
         if let question = NSApp.windows.first(where: { $0.isVisible && $0 is ApprovalPanel }) { return question }
+        if let calculator = NSApp.windows.first(where: { $0.isVisible && $0 is CalculatorPanel }) { return calculator }
         let main = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.sheetParent == nil }
         // The Settings window isn't the main scene's.
         if let settings = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }) { return settings }
@@ -107,6 +109,8 @@ enum WindowSnapshot {
     }
 
     private static func act(_ step: String) async {
+        // Also with every window closed.
+        if step.hasPrefix("hotkey=") { if step == "hotkey=press" { HotKeyCenter.simulate() } else { KitbagApp.model.quickCalculator.hotKey = HotKey(saved: String(step.dropFirst(7))) }; return }
         guard let window = front else { return }
         window.makeKeyAndOrderFront(nil)
         var step = step
@@ -140,6 +144,10 @@ enum WindowSnapshot {
         if step.hasPrefix("snippet=") { return snippets.select(snippets.snippets.first { $0.path == value }) }
         if step.hasPrefix("bring=") { return await snippets.importSnippets(URL(fileURLWithPath: String(value))) }
         if step.hasPrefix("code=") { snippets.open?.snippet.parts[0].code = String(value); return }
+        let calculator = KitbagApp.model.calculator
+        if step.hasPrefix("sheets=") { return calculator.use(String(value)) }
+        if step.hasPrefix("sheet=") { return calculator.select(value == "quick" ? nil : String(value)) }
+        if step.hasPrefix("type=") { calculator.open.text = String(value).replacing("|", with: "\n"); return }
         if step.hasPrefix("import=") { return await KitbagApp.model.vault.importLogins(URL(fileURLWithPath: String(step.dropFirst(7)))) }
         if step.hasPrefix("screen=") {
             let text = KitbagApp.model.terminals.selected?.screen.text ?? "none"
@@ -149,7 +157,7 @@ enum WindowSnapshot {
             return
         }
         if step.hasPrefix("names=") {
-            print("  names: " + elements().filter { !$0.names.isEmpty }.map { "\($0.role.dropFirst(2)):\($0.names.joined(separator: "/"))\($0.isEnabled ? "" : " (off)")" }.joined(separator: " | "))
+            print("  names: " + elements().filter { !$0.names.isEmpty }.map { "\($0.role.dropFirst(2)):\($0.names.joined(separator: "/"))\($0.isEnabled ? "" : " (off)")" }.joined(separator: " | ").replacing("\n", with: " ⏎ "))
             return
         }
         if step.hasPrefix("choose=") {
@@ -210,7 +218,7 @@ enum WindowSnapshot {
             "down": ("\u{F701}", 125, [.function, .numericPad]), "up": ("\u{F700}", 126, [.function, .numericPad]),
             "return": ("\r", 36, []), "cmd-return": ("\r", 36, .command), "escape": ("\u{1B}", 53, []), "cmd-k": ("k", 40, .command), "cmd-2": ("2", 19, .command), "group-1": ("1", 18, [.command, .option]), "sidebar": ("s", 1, [.command, .control]),
             "cmd-s": ("s", 1, .command), "cmd-n": ("n", 45, .command), "cmd-z": ("z", 6, .command), "cmd-shift-z": ("Z", 6, [.command, .shift]), "cmd-a": ("a", 0, .command),
-            "cmd-d": ("d", 2, .command), "cmd-w": ("w", 13, .command), "tab": ("\t", 48, []), "delete": ("\u{7F}", 51, []), "space": (" ", 49, []),
+            "cmd-shift-c": ("C", 8, [.command, .shift]), "cmd-d": ("d", 2, .command), "cmd-w": ("w", 13, .command), "tab": ("\t", 48, []), "delete": ("\u{7F}", 51, []), "space": (" ", 49, []),
         ]
         for (characters, code, flags) in named[String(value)].map({ [$0] }) ?? value.map({ (String($0), 0, []) }) {
             for type in [NSEvent.EventType.keyDown, .keyUp] {

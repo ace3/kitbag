@@ -1,0 +1,242 @@
+import SwiftUI
+import TextFolders
+
+/// Sheets of calculations, with the open one beside the list.
+struct CalculatorPage: View {
+    let model: AppModel
+    let calculator: CalculatorModel
+    @AppStorage(SettingKey.sheetListWidth) private var listWidth = 220.0
+    private static let listWidths = 180.0...420.0
+
+    var body: some View {
+        HStack(spacing: 0) {
+            SheetList(model: model, calculator: calculator)
+                .frame(width: listWidth.clamped(to: Self.listWidths))
+                .overlay(alignment: .trailing) { ResizeHandle(width: $listWidth, widths: Self.listWidths).offset(x: ResizeHandle.hitWidth / 2).zIndex(1) }
+            Divider()
+            SheetDetail(model: model, calculator: calculator, draft: calculator.open).id(ObjectIdentifier(calculator.open))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { calculator.loadIfNeeded() }
+        .onDisappear { calculator.flush() }
+    }
+}
+
+/// Filters and adds, in the page's top bar.
+struct CalculatorButtons: View {
+    @Bindable var model: AppModel
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        let calculator = model.calculator
+        if calculator.phase == .ready {
+            FilterField(text: $model.filter)
+            Button("New Sheet", systemImage: "plus") {
+                let folder = calculator.open.path.map(CalculatorModel.folder) ?? ""
+                model.prompt = NamePrompt(title: "New Sheet", action: "Make Sheet", example: "Budget") { calculator.add($0, in: folder) }
+            }
+            .labelStyle(.iconOnly)
+            .glassButton(circle: true)
+            .help("New sheet")
+        }
+        Menu {
+            if calculator.phase == .ready { Button("Show Folder in Finder") { calculator.reveal(nil) } }
+            Button(calculator.path == nil ? "Choose Folder for Sheets…" : "Choose Another Folder…") { calculator.chooseFolder() }
+            Divider()
+            Button("Open Calculator Window") { model.quickCalculator.show() }
+            Button("Shortcut…") { openSettings() }
+        } label: { Label("Calculator", systemImage: "ellipsis").labelStyle(.iconOnly) }
+            .glassMenu(circle: true)
+            .help("Folder, window and shortcut")
+    }
+}
+
+// MARK: List
+
+private struct SheetList: View {
+    let model: AppModel
+    let calculator: CalculatorModel
+
+    private var sections: [(folder: String, paths: [String])] {
+        let words = model.filter.split(separator: " ")
+        let found = calculator.texts.filter { path, text in words.allSatisfy { path.localizedCaseInsensitiveContains($0) || text.localizedCaseInsensitiveContains($0) } }.keys
+        return Dictionary(grouping: found, by: CalculatorModel.folder)
+            .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+            .map { ($0.key, $0.value.sorted { TextFolder.title(of: $0).localizedStandardCompare(TextFolder.title(of: $1)) == .orderedAscending }) }
+    }
+
+    var body: some View {
+        let sections = sections
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    row(calculator.quick.title, nil).padding(.top, 10)
+                    ForEach(sections, id: \.folder) { section in
+                        HStack(spacing: 6) {
+                            Text(section.folder.isEmpty ? "Sheets" : section.folder.replacing("/", with: " › ")).font(.callout.weight(.semibold)).truncationMode(.head).accessibilityAddTraits(.isHeader)
+                            Text("\(section.paths.count)").font(.callout).foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 14)
+                        .padding(.bottom, 4)
+                        ForEach(section.paths, id: \.self) { path in
+                            row(TextFolder.title(of: path), path).contextMenu { SheetActions(model: model, calculator: calculator, path: path) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 16)
+            }
+            if sections.isEmpty, !model.filter.isEmpty, calculator.phase == .ready { note("No sheet matches “\(model.filter)”.") }
+            switch calculator.phase {
+            case .noFolder:
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("To keep more than one, choose a folder. Each sheet is a text file in it.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Choose Folder…") { calculator.chooseFolder() }.glassButton()
+                }
+                .padding(12)
+            case .loading: ProgressView().controlSize(.small).padding(12)
+            case .failed(let problem):
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Can’t read \(((calculator.path ?? "") as NSString).abbreviatingWithTildeInPath). \(problem)").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Try Again") { Task { await calculator.reload() } }.glassButton()
+                }
+                .padding(12)
+            case .ready:
+                if !calculator.unreadable.isEmpty { note(calculator.unreadable.count == 1 ? "1 file can’t be read." : "\(calculator.unreadable.count) files can’t be read.").help(calculator.unreadable.joined(separator: "\n")) }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+    }
+
+    private func row(_ title: String, _ path: String?) -> some View {
+        let isSelected = calculator.open.path == path
+        return Button { calculator.select(path) } label: {
+            Text(title)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isSelected ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.clear)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SheetActions: View {
+    let model: AppModel
+    let calculator: CalculatorModel
+    let path: String
+
+    var body: some View {
+        let folder = CalculatorModel.folder(of: path)
+        Menu("Move to Folder") {
+            if !folder.isEmpty { Button("Top Level") { calculator.move(path, folder: "") } }
+            ForEach(calculator.folders.filter { $0 != folder }, id: \.self) { other in Button(other) { calculator.move(path, folder: other) } }
+            Divider()
+            Button("New Folder…") {
+                model.prompt = NamePrompt(title: "Move “\(TextFolder.title(of: path))” to a New Folder", action: "Move", example: "Work/Budget") { calculator.move(path, folder: $0) }
+            }
+        }
+        Button("Duplicate") { calculator.duplicate(path) }
+        Button("Show in Finder") { calculator.reveal(path) }
+        Divider()
+        Button("Move to Trash", role: .destructive) { calculator.trash(path) }
+    }
+}
+
+// MARK: Detail
+
+private struct SheetDetail: View {
+    let model: AppModel
+    let calculator: CalculatorModel
+    let draft: SheetDraft
+    @ViewState private var problem: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if let path = draft.path {
+                    EditableTitle(title: draft.title) { calculator.move(path, title: $0) }
+                    Menu { SheetActions(model: model, calculator: calculator, path: path) } label: { Label("More", systemImage: "ellipsis").labelStyle(.iconOnly) }
+                        .glassMenu(circle: true)
+                        .help("More actions")
+                } else {
+                    Text(draft.title).font(.system(size: 20, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    KeepButton(model: model, calculator: calculator)
+                }
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 14)
+            .padding(.top, 16)
+            .padding(.bottom, 4)
+            SheetEditor(draft, problem: $problem, focusesOnAppear: true)
+                .overlay(alignment: .topLeading) { if draft.text.isEmpty { SheetExample().padding(.leading, 19).padding(.top, 14) } }
+            SheetFooter(problem: problem)
+            if let problem = draft.problem {
+                Divider()
+                HStack(spacing: 10) {
+                    Label("Not saved. \(problem)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Try Again") { calculator.flush() }.glassButton()
+                }
+                .font(.callout)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Turns the quick calculation into a file.
+struct KeepButton: View {
+    let model: AppModel
+    let calculator: CalculatorModel
+
+    var body: some View {
+        Button("Save as Sheet…") { Self.ask(model, calculator) }
+            .glassButton()
+            .disabled(calculator.quick.text.allSatisfy(\.isWhitespace))
+    }
+
+    static func ask(_ model: AppModel, _ calculator: CalculatorModel) {
+        guard !calculator.quick.text.allSatisfy(\.isWhitespace), calculator.path != nil || calculator.chooseFolder() else { return }
+        model.prompt = NamePrompt(title: "Save as Sheet", action: "Save", example: "Budget") { calculator.keepQuick(as: $0) }
+    }
+}
+
+/// Shown until something is typed.
+struct SheetExample: View {
+    var body: some View {
+        Text("Rent: 1,200\nFood: 45 * 7\ntax = 11%\nsum + tax")
+            .font(.system(size: 14, design: .monospaced))
+            .foregroundStyle(.tertiary)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Why the line with the cursor has no answer.
+struct SheetFooter: View {
+    let problem: String?
+
+    var body: some View {
+        Text(problem ?? " ")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 19)
+            .padding(.vertical, 8)
+    }
+}

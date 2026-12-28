@@ -12,6 +12,7 @@ struct KitbagApp: App {
     /// Watched here because a scene doesn't notice changes in the model.
     @AppStorage(SettingKey.agentAccess) private var hasAgentAccess = false
     @AppStorage(SettingKey.browserAccess) private var hasBrowserAccess = false
+    @AppStorage(SettingKey.calculatorShortcut) private var calculatorShortcut = ""
 
     init() {
         SettingKey.registerDefaults(in: .standard)
@@ -28,7 +29,7 @@ struct KitbagApp: App {
         .restorationBehavior(.disabled)
         .commands { AppCommands(model: model) }
         Settings { SettingsView(model: model) }
-        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess } set: { if !$0 { (model.agents.isOn, model.browser.isOn) = (false, false) } }) {
+        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess || !calculatorShortcut.isEmpty } set: { if !$0 { (model.agents.isOn, model.browser.isOn, model.quickCalculator.hotKey) = (false, false, nil) } }) {
             MenuBarMenu(model: model)
         } label: { MenuBarIcon(vault: model.vault) }
     }
@@ -51,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KitbagApp.model.explainMove()
         KitbagApp.model.agents.start()
         KitbagApp.model.browser.start()
+        KitbagApp.model.quickCalculator.start()
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.leaveDockIfClosed() }
         }
@@ -145,6 +147,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard alert.runModal() == .alertSecondButtonReturn else {
                 model.openWindow()
                 model.page = .snippets
+                return .terminateCancel
+            }
+        }
+        if !model.calculator.flush() {
+            let alert = NSAlert()
+            alert.messageText = "A sheet couldn’t be saved"
+            alert.informativeText = model.calculator.open.problem ?? ""
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                model.openWindow()
+                model.page = .calculator
                 return .terminateCancel
             }
         }
@@ -304,6 +318,7 @@ private struct GoMenu: View {
         switch page {
         case .files: KeyboardShortcut("f", modifiers: [.command, .option])
         case .snippets: KeyboardShortcut("s", modifiers: [.command, .option])
+        case .calculator: KeyboardShortcut("c", modifiers: [.command, .option])
         default: KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command)
         }
     }

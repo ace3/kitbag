@@ -102,7 +102,7 @@ private actor Calls {
 @Suite struct Socket {
     @Test func thereAndBack() async throws {
         let folder = try TestFolder(), path = folder.path + "/a/app.sock"
-        #expect(await AgentSocket.call(path, client: "c", tool: "t", arguments: .null).text.hasPrefix("SSH Editor isn’t running"))
+        #expect(await AgentSocket.call(path, client: "c", tool: "t", arguments: .null).text.hasPrefix("Kitbag isn’t running"))
         let long = String(repeating: "é\n\"", count: 50_000)
         let listener = try AgentListener(path: path) { client, tool, arguments in .init(text: "\(client) \(tool) \(arguments.compact) \(long)", isError: tool == "bad") }
         #expect(await AgentSocket.call(path, client: "c", tool: "t", arguments: try json(#"{"a":[1]}"#)) == .init(text: "c t {\"a\":[1]} \(long)", isError: false))

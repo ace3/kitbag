@@ -18,7 +18,7 @@ final class Sandbox {
     var extra: String { home.appending(path: ".ssh/extra.d/one.conf").path }
 
     init(config text: String, extra: String? = nil) throws {
-        home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "ssheditor-test-\(UUID().uuidString)")
+        home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "kitbag-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home.appending(path: ".ssh/extra.d"), withIntermediateDirectories: true)
         try write(text, config)
         if let extra { try write(extra, self.extra) }
@@ -31,7 +31,7 @@ final class Sandbox {
     func mode(_ path: String) -> Int { (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? -1 }
     var backups: URL { home.appending(path: "Backups") }
     /// Anything a save left behind in the folder.
-    var leftovers: [String] { (try? FileManager.default.contentsOfDirectory(atPath: home.appending(path: ".ssh").path).filter { $0.hasPrefix(".ssheditor") }) ?? [] }
+    var leftovers: [String] { (try? FileManager.default.contentsOfDirectory(atPath: home.appending(path: ".ssh").path).filter { $0.hasPrefix(".kitbag") }) ?? [] }
 
     func store(managed: [String] = []) throws -> ConfigStore {
         try ConfigStore(rootPath: config, home: home.path, backupFolder: backups, reader: FakeReader(), managedFolders: managed)

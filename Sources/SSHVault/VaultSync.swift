@@ -14,7 +14,8 @@ public enum SyncError: Error, Equatable {
 
 public struct RemoteVault: Sendable {
     public let data: Data
-    let version: String
+    /// `nil` if the vault is only there under its old name, so it still has to be written.
+    let version: String?
     /// Copies that Dropbox made when two Macs saved at once.
     var others: [Data] = []
 }
@@ -29,7 +30,9 @@ public protocol VaultStore: Sendable {
 
 /// A folder that something else keeps in sync: Dropbox, iCloud Drive, a network disk.
 public struct FolderStore: VaultStore {
-    public static let fileName = "SSH Editor Vault.json"
+    public static let fileName = "Kitbag Vault.json"
+    /// From when the app was called SSH Editor. Only read, for Macs that still have that version.
+    static let oldFileName = "SSH Editor Vault.json"
     let folder: URL
     public init(folder: URL) { self.folder = folder }
     private var url: URL { folder.appending(path: Self.fileName) }
@@ -52,9 +55,12 @@ public struct FolderStore: VaultStore {
     public func read() async throws -> RemoteVault? {
         try check()
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        let copies = names.filter { $0.hasPrefix("SSH Editor Vault (") && $0.hasSuffix(".json") }.compactMap { try? Self.contents(folder.appending(path: $0)) }
+        var copies = names.filter { name in name.hasSuffix(".json") && ["Kitbag Vault (", "SSH Editor Vault ("].contains(where: name.hasPrefix) }.compactMap { try? Self.contents(folder.appending(path: $0)) }
         // A cloud-only file may show up as a hidden placeholder.
-        guard names.contains(Self.fileName) || names.contains(".\(Self.fileName).icloud") else { return nil }
+        func isThere(_ name: String) -> Bool { names.contains(name) || names.contains(".\(name).icloud") }
+        let old = folder.appending(path: Self.oldFileName)
+        guard isThere(Self.fileName) else { return isThere(Self.oldFileName) ? RemoteVault(data: try Self.contents(old), version: nil, others: copies) : nil }
+        if isThere(Self.oldFileName), let data = try? Self.contents(old) { copies.append(data) }
         let data = try Self.contents(url)
         return RemoteVault(data: data, version: Self.version(data), others: copies)
     }
@@ -83,7 +89,7 @@ public struct S3Store: VaultStore, Codable, Hashable {
     /// For services other than Amazon's.
     public var endpoint: String
 
-    public init(bucket: String, key: String = "ssh-editor/vault.json", profile: String = "", region: String = "", endpoint: String = "") {
+    public init(bucket: String, key: String = "kitbag/vault.json", profile: String = "", region: String = "", endpoint: String = "") {
         self.bucket = bucket
         self.key = key
         self.profile = profile
@@ -121,7 +127,7 @@ public struct S3Store: VaultStore, Codable, Hashable {
     }
 
     public func read() async throws -> RemoteVault? {
-        let file = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString)")
+        let file = FileManager.default.temporaryDirectory.appending(path: "kitbag-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
         let result = try await call("get-object", [file.path])
         if result.errorOutput.contains("(NoSuchKey)") { return nil }
@@ -132,7 +138,7 @@ public struct S3Store: VaultStore, Codable, Hashable {
 
     public func write(_ data: Data, replacing version: String?) async throws {
         // It is encrypted, so a file is fine.
-        let file = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString)")
+        let file = FileManager.default.temporaryDirectory.appending(path: "kitbag-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
         try data.write(to: file)
         let result = try await call("put-object", ["--body=\(file.path)", "--content-type=application/json", version.map { "--if-match=\($0)" } ?? "--if-none-match=*"])
@@ -156,7 +162,7 @@ extension Vault {
                 _ = try? merge(copy)
                 if (items, secrets, sharedFolders + sharedHosts, logins) != before { isNews = true }
             }
-            if isNews {
+            if isNews || remote.version == nil {
                 do { try await store.write(data(), replacing: remote.version) } catch SyncError.changedMeanwhile { continue }
             }
             return try forgetPreviousKey()

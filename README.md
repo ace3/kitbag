@@ -1,4 +1,6 @@
-# SSH Editor
+<img src="docs/images/icon.png" width="128" alt="A black kitten looking out of a satchel">
+
+# Kitbag
 
 A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, shows where a connection fails, and keeps your private keys, passwords and other secrets in an encrypted vault.
 
@@ -17,18 +19,20 @@ A native Mac app for `~/.ssh/config`. It edits your hosts, connects to them, sho
 
 ## Install
 
+Kitbag was called SSH Editor before version 1.7. If you used that, see [Move from SSH Editor](docs/GUIDE.md#move-from-ssh-editor).
+
 Needs macOS 15 or later, on Apple silicon or Intel.
 
-1. Download `SSH-Editor.zip` from the [latest release](https://github.com/ace3/ssh-editor/releases/latest) and unzip it.
-2. Move **SSH Editor** to your Applications folder and open it.
-3. macOS blocks it the first time, because the app isn't notarized by Apple. Open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to SSH Editor.
+1. Download `Kitbag.zip` from the [latest release](https://github.com/ace3/kitbag/releases/latest) and unzip it.
+2. Move **Kitbag** to your Applications folder and open it.
+3. macOS blocks it the first time, because the app isn't notarized by Apple. Open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Kitbag.
 
 If you would rather not allow that, [build it yourself](#build-it-yourself).
 
-To check the download, put `SSH-Editor.zip.sha256` in the same folder and run:
+To check the download, put `Kitbag.zip.sha256` in the same folder and run:
 
 ```bash
-shasum -a 256 -c SSH-Editor.zip.sha256
+shasum -a 256 -c Kitbag.zip.sha256
 ```
 
 ## Guide
@@ -46,18 +50,18 @@ The vault's code hasn't had an independent security review. How it encrypts is d
 Needs Xcode 26. The build downloads one library, [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
 
 ```bash
-git clone https://github.com/ace3/ssh-editor.git
+git clone https://github.com/ace3/kitbag.git
 ```
 
 ```bash
-cd ssh-editor && ./build.sh --install
+cd kitbag && ./build.sh --install
 ```
 
 This puts the app in `~/Applications`. Run the tests with `swift test`. They use temporary folders and invented hosts, and never touch your `~/.ssh`.
 
 ## Credits
 
-The interface is adapted from [OpenBoard](https://github.com/igorsyrbu/openboard) (MIT), and the terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Groups are saved in the same format as [SSH Config Editor](https://www.hejki.org/ssheditor/), so configs from that app keep their groups. SSH Editor isn't affiliated with either project.
+The interface is adapted from [OpenBoard](https://github.com/igorsyrbu/openboard) (MIT), and the terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Groups are saved in the same format as [SSH Config Editor](https://www.hejki.org/ssheditor/), so configs from that app keep their groups. Kitbag isn't affiliated with either project.
 
 ## License
 

@@ -44,16 +44,56 @@ import Testing
         var a = try makeVault(["one"]), b = a
         try await a.sync(with: store)
         try b.add(name: "from-b", .generate(comment: ""))
-        try b.data().write(to: folder.url.appending(path: "SSH Editor Vault (Mac’s conflicted copy 2026-12-27).json"))
-        try Data("junk".utf8).write(to: folder.url.appending(path: "SSH Editor Vault (1).json"))
+        try b.data().write(to: folder.url.appending(path: "Kitbag Vault (Mac’s conflicted copy 2026-12-27).json"))
+        try Data("junk".utf8).write(to: folder.url.appending(path: "Kitbag Vault (1).json"))
         try await a.sync(with: store)
         #expect(a.items.map(\.name) == ["from-b", "one"])
         #expect(try Vault(data: try #require(try await store.read()).data, password: password).items == a.items)
     }
 
+    /// A Mac with Kitbag, and one that still has SSH Editor 1.6 and so knows only the old file.
+    @Test func theFileFromSSHEditor() async throws {
+        let folder = try Folder(), store = FolderStore(folder: folder.url), old = folder.url.appending(path: "SSH Editor Vault.json"), new = folder.url.appending(path: "Kitbag Vault.json")
+        var a = try makeVault(["one", "two"]), b = a
+        try a.data().write(to: old)
+        // Without a change, too, or this Mac would never leave the old file.
+        try await a.sync(with: store)
+        #expect(try Data(contentsOf: new) == a.data() && Data(contentsOf: old) == a.data())
+
+        try b.add(name: "from-b", .generate(comment: ""))
+        try b.data().write(to: old)
+        try a.delete(#require(a.items.first { $0.name == "one" }).id)
+        try await a.sync(with: store)
+        #expect(a.items.map(\.name).sorted() == ["from-b", "two"])
+        #expect(try Vault(data: Data(contentsOf: new), password: password).items == a.items)
+        #expect(try Data(contentsOf: old) == b.data())
+
+        let version = try await store.read()?.version
+        try await a.sync(with: store)
+        #expect(try await store.read()?.version == version)
+
+        // The old file has the old password from now on, and is left alone.
+        try a.setPassword(other)
+        try await a.sync(with: store)
+        try await a.sync(with: store)
+        #expect(try Vault(data: Data(contentsOf: new), password: other).items == a.items)
+    }
+
+    @Test func aNewMacOpensTheFileFromSSHEditor() async throws {
+        let folder = try Folder(), store = FolderStore(folder: folder.url), a = try makeVault(["one"])
+        try a.data().write(to: folder.url.appending(path: "SSH Editor Vault.json"))
+        #expect(try Vault(data: #require(try await store.read()).data, password: password).items == a.items)
+    }
+
+    /// Made by SSH Editor 1.6. The name in its header must never change.
+    @Test func aVaultFromSSHEditorOpens() throws {
+        let vault = try Vault(data: Data(contentsOf: #require(Bundle.module.url(forResource: "ssh-editor-1.6-vault", withExtension: "json"))), password: password)
+        #expect(vault.items.map(\.name) == ["one"])
+    }
+
     @Test func aMissingFolderIsNotAnEmptyOne() async throws {
-        let store = FolderStore(folder: URL(fileURLWithPath: "/tmp/ssheditor-not-there"))
-        await #expect(throws: SyncError.missingFolder("/tmp/ssheditor-not-there")) { try await store.read() }
+        let store = FolderStore(folder: URL(fileURLWithPath: "/tmp/kitbag-not-there"))
+        await #expect(throws: SyncError.missingFolder("/tmp/kitbag-not-there")) { try await store.read() }
     }
 
     /// A broken or foreign file in the cloud must not replace the vault, or be replaced by it.

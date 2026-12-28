@@ -7,7 +7,7 @@ let password = "only for this test", other = "another for tests"
 
 final class Folder {
     /// Short, because a socket's path may have only 104 characters.
-    let url = URL(fileURLWithPath: "/tmp/ssheditor-\(UUID().uuidString.prefix(8))")
+    let url = URL(fileURLWithPath: "/tmp/kitbag-\(UUID().uuidString.prefix(8))")
     init() throws { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]) }
     deinit { try? FileManager.default.removeItem(at: url) }
     func path(_ name: String) -> String { url.appending(path: name).path }

@@ -2,13 +2,13 @@ const byId = (id) => document.getElementById(id);
 const main = byId("main"), form = byId("form"), note = byId("note");
 let tab;
 
-// Starts the helper in SSH Editor for one question.
+// Starts the helper in Kitbag for one question.
 async function ask(request, fields = {}) {
   let answer;
   try {
-    answer = await chrome.runtime.sendNativeMessage("io.github.ace3.ssheditor", { request, url: tab?.url ?? "", ...fields });
+    answer = await chrome.runtime.sendNativeMessage("io.github.ace3.kitbag", { request, url: tab?.url ?? "", ...fields });
   } catch {
-    throw new Error("Chrome can’t reach SSH Editor. Turn on “Fill logins in Chrome” on its Passwords page.");
+    throw new Error("Chrome can’t reach Kitbag. Turn on “Fill logins in Chrome” on its Passwords page.");
   }
   if (answer?.error) throw new Error(answer.error);
   return answer ?? {};
@@ -80,8 +80,8 @@ async function load() {
   main.hidden = false;
   byId("new").hidden = true;
   const answer = await ask("logins");
-  if (answer.state === "closed") return message("SSH Editor isn’t open.", button("Open SSH Editor", async () => { await ask("open"); window.close(); }, "primary"));
-  if (answer.state === "locked") return message("The vault is locked.", button("Unlock in SSH Editor", async () => { await ask("unlock"); window.close(); }, "primary"));
+  if (answer.state === "closed") return message("Kitbag isn’t open.", button("Open Kitbag", async () => { await ask("open"); window.close(); }, "primary"));
+  if (answer.state === "locked") return message("The vault is locked.", button("Unlock in Kitbag", async () => { await ask("unlock"); window.close(); }, "primary"));
   byId("site").textContent = answer.site;
   byId("new").hidden = false;
   if (!answer.logins.length) return message("No login for this site.");

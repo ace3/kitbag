@@ -2,7 +2,7 @@
 
 ## OpenBoard
 
-The files in `Sources/SSHEditor/OpenBoardUI/`, plus `ContentView.swift`, `SidebarView.swift` and `SearchPalette.swift` in `Sources/SSHEditor/`, are adapted from [OpenBoard](https://github.com/igorsyrbu/openboard), commit `bd2587e5f5642c477332b5f2f7a153f7baef187c`.
+The files in `Sources/Kitbag/OpenBoardUI/`, plus `ContentView.swift`, `SidebarView.swift` and `SearchPalette.swift` in `Sources/Kitbag/`, are adapted from [OpenBoard](https://github.com/igorsyrbu/openboard), commit `bd2587e5f5642c477332b5f2f7a153f7baef187c`.
 
 ```
 MIT License

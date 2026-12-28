@@ -8,17 +8,17 @@ import SSHVault
 public enum BrowserLink {
     /// Follows from the public key in the extension's manifest.
     public static let extensionID = "fmceilhbejfpdkehbihdidahhmjifofh"
-    public static let hostName = "io.github.ace3.ssheditor"
+    public static let hostName = "io.github.ace3.kitbag"
     public static let origin = "chrome-extension://\(extensionID)/"
 
-    public static func socket(home: String) -> String { "\(home)/Library/Application Support/SSH Editor/Browser/app.sock" }
+    public static func socket(home: String) -> String { "\(home)/Library/Application Support/Kitbag/Browser/app.sock" }
 
     /// Where Chrome looks for the helper.
     public static func manifest(home: String) -> URL { URL(fileURLWithPath: home).appending(path: "Library/Application Support/Google/Chrome/NativeMessagingHosts/\(hostName).json") }
 
     public static func manifestText(helper: String) -> String {
         JSONValue.object([
-            .init("name", .string(hostName)), .init("description", .string("Lets the SSH Editor extension fill logins")), .init("path", .string(helper)),
+            .init("name", .string(hostName)), .init("description", .string("Lets the Kitbag extension fill logins")), .init("path", .string(helper)),
             .init("type", .string("stdio")), .init("allowed_origins", .array([.string(origin)])),
         ]).pretty + "\n"
     }

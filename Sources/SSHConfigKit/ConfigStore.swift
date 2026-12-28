@@ -157,13 +157,13 @@ public actor ConfigStore {
         let unapproved = current.matchCommands.union(next.matchCommands).subtracting(approvedCommands)
         guard unapproved.isEmpty else { throw ConfigSaveError.unapprovedCommands(unapproved.sorted()) }
 
-        let folder = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString)")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "kitbag-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let oldPath = try stage(current, in: folder.appending(path: "old"))
         let newPath = try stage(next, in: folder.appending(path: "new"))
 
         // One name that no section mentions stands for every host outside the config.
-        let probe = "ssheditor-unlisted-host"
+        let probe = "kitbag-unlisted-host"
         let oldNames = current.aliases, newNames = next.aliases
         var seen = Set<String>()
         let names = (oldNames + newNames + current.matchNames + next.matchNames + [probe]).filter { !$0.hasPrefix("-") && seen.insert($0).inserted }
@@ -299,7 +299,7 @@ public actor ConfigStore {
     static func writeTemporary(_ data: Data, beside target: String) throws -> String {
         var info = stat()
         let mode = stat(target, &info) == 0 ? info.st_mode & 0o777 : 0o600
-        let path = (target as NSString).deletingLastPathComponent + "/.ssheditor-\(UUID().uuidString)"
+        let path = (target as NSString).deletingLastPathComponent + "/.kitbag-\(UUID().uuidString)"
         let file = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
         func failure() -> ConfigSaveError { .writeFailed(path: target, reason: String(cString: strerror(errno))) }
         guard file >= 0 else { throw failure() }

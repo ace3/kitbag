@@ -3,10 +3,10 @@ import SSHConfigKit
 import Testing
 @testable import SSHRuntime
 
-/// Signs in to hosts of your own and runs `true` there. `SSHEDITOR_REAL_HOSTS` names them with commas; the last
-/// one has to be behind a jump host. The config needs a `Match exec` route, given in `SSHEDITOR_REAL_COMMAND`.
-/// Run with `SSHEDITOR_REAL_HOSTS=server,vm swift test --filter RealConnections`.
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SSHEDITOR_REAL_HOSTS"] != nil))
+/// Signs in to hosts of your own and runs `true` there. `KITBAG_REAL_HOSTS` names them with commas; the last
+/// one has to be behind a jump host. The config needs a `Match exec` route, given in `KITBAG_REAL_COMMAND`.
+/// Run with `KITBAG_REAL_HOSTS=server,vm swift test --filter RealConnections`.
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["KITBAG_REAL_HOSTS"] != nil))
 struct RealConnections {
     private actor Result {
         var hops: [ConnectionTest.Hop] = []
@@ -24,7 +24,7 @@ struct RealConnections {
         }
     }
 
-    private let names = (ProcessInfo.processInfo.environment["SSHEDITOR_REAL_HOSTS"] ?? "").split(separator: ",").map(String.init)
+    private let names = (ProcessInfo.processInfo.environment["KITBAG_REAL_HOSTS"] ?? "").split(separator: ",").map(String.init)
 
     @Test func byTheCurrentRoute() async throws {
         await test(names, nil, "now")

@@ -228,7 +228,7 @@ private func opensInVersion1(_ vault: Vault) throws -> Bool {
         try await a.sync(with: store)
         try a.addSecret(at: "from-a", .object([]))
         try b.addSecret(at: "from-b", .object([]))
-        try b.data().write(to: folder.url.appending(path: "SSH Editor Vault (Mac’s conflicted copy 2026-12-27).json"))
+        try b.data().write(to: folder.url.appending(path: "Kitbag Vault (Mac’s conflicted copy 2026-12-27).json"))
         try await a.sync(with: store)
         #expect(a.secrets.map(\.path) == ["from-a", "from-b"])
         let stored = try #require(try await store.read())

@@ -10,7 +10,7 @@ final class TestFolder {
     /// Short, because a socket's path may have only 104 characters.
     let path: String
     init() throws {
-        let path = "/private/tmp/ssheditor-\(UUID().uuidString.prefix(8))"
+        let path = "/private/tmp/kitbag-\(UUID().uuidString.prefix(8))"
         self.path = path
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     }
@@ -288,14 +288,14 @@ actor TestHost: AgentHost {
 
 @Suite struct Running {
     private func run(_ line: String, _ timeout: Duration = .seconds(20)) async throws -> ShellRunner.Result {
-        try await ShellRunner.run(line, in: "/private/tmp", environment: ShellRunner.baseEnvironment(home: "/private/tmp/ssheditor-none").merging(["A": "a b"]) { $1 }, timeout: timeout)
+        try await ShellRunner.run(line, in: "/private/tmp", environment: ShellRunner.baseEnvironment(home: "/private/tmp/kitbag-none").merging(["A": "a b"]) { $1 }, timeout: timeout)
     }
     private func isAlive(_ pid: String) -> Bool { kill(pid_t(pid.trimmingCharacters(in: .whitespacesAndNewlines))!, 0) == 0 }
 
     @Test func outputAndEnd() async throws {
         let result = try await run("echo \"$A\"; echo err >&2; pwd; cat; echo $HOME; exit 7")
         #expect(result.end == .exited(7))
-        #expect(String(decoding: result.output, as: UTF8.self) == "a b\nerr\n/private/tmp\n/private/tmp/ssheditor-none\n")
+        #expect(String(decoding: result.output, as: UTF8.self) == "a b\nerr\n/private/tmp\n/private/tmp/kitbag-none\n")
         #expect(try await run("kill -9 $$").end == .signal(9))
         let big = try await run("head -c 9000000 /dev/zero")
         #expect(big.isCut && big.output.count == ShellRunner.maximumOutput && big.end == .exited(0))
@@ -303,7 +303,7 @@ actor TestHost: AgentHost {
 
     /// The app's own environment may hold tokens that are none of the agent's business.
     @Test func nothingElseIsPassedOn() async throws {
-        setenv("SSHEDITOR_TEST_LEAK", "leak", 1)
+        setenv("KITBAG_TEST_LEAK", "leak", 1)
         #expect(!String(decoding: try await run("env").output, as: UTF8.self).contains("LEAK"))
     }
 

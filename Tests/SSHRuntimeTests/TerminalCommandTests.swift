@@ -27,7 +27,7 @@ import Testing
     /// Runs what the server would, with a program of that name that only the login shell can find.
     @Test(arguments: SessionKeeper.Program.allCases, ["/bin/sh", "/bin/zsh", "/bin/bash"])
     func theServersShellFindsTheProgram(_ program: SessionKeeper.Program, _ shell: String) async throws {
-        let home = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString)")
+        let home = FileManager.default.temporaryDirectory.appending(path: "kitbag-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }
         try FileManager.default.createDirectory(at: home.appending(path: "bin"), withIntermediateDirectories: true)
         let command = try #require(SessionKeeper(program, name: "main")).command

@@ -97,14 +97,14 @@ public final class MCPServer: @unchecked Sendable {
         while true {
             do { try await Task.sleep(for: progressInterval) } catch { return }
             count += 1
-            let parameters = JSONValue.object([.init("progressToken", token), .init("progress", .number("\(count)")), .init("message", .string("Waiting for SSH Editor"))])
+            let parameters = JSONValue.object([.init("progressToken", token), .init("progress", .number("\(count)")), .init("message", .string("Waiting for Kitbag"))])
             send(JSONValue.object([.init("jsonrpc", .string("2.0")), .init("method", .string("notifications/progress")), .init("params", parameters)]).compact)
         }
     }
 
     // MARK: Writing
 
-    private var serverInfo: JSONValue { .object([.init("name", .string("ssh-editor")), .init("title", .string("SSH Editor")), .init("version", .string(version))]) }
+    private var serverInfo: JSONValue { .object([.init("name", .string("kitbag")), .init("title", .string("Kitbag")), .init("version", .string(version))]) }
 
     private func answer(_ id: JSONValue, _ fields: [JSONValue.Field], _ isModern: Bool) {
         let extra: [JSONValue.Field] = isModern ? [.init("resultType", .string("complete")), .init("_meta", .object([.init("io.modelcontextprotocol/serverInfo", serverInfo)]))] : []
@@ -127,7 +127,7 @@ public final class MCPServer: @unchecked Sendable {
     private static let caching = [JSONValue.Field("ttlMs", .number("3600000")), .init("cacheScope", .string("private"))]
 
     static let instructions = """
-    Secrets and servers the user keeps in SSH Editor, on this Mac. Use run_command to run a program with secrets in its environment variables; you don't see the values, and they are hidden in the output. Use run_on_host to run a command on one of the user's servers over ssh. \
+    Secrets and servers the user keeps in Kitbag, on this Mac. Use run_command to run a program with secrets in its environment variables; you don't see the values, and they are hidden in the output. Use run_on_host to run a command on one of the user's servers over ssh. \
     The user has to approve each use on screen, so ask only when you need to, and tell them what it is for. Never try to print, encode or save a secret's value.
     """
 

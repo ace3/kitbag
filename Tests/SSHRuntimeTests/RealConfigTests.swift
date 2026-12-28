@@ -8,13 +8,13 @@ extension ConfigSet {
 }
 
 /// Reads this Mac's own config without writing to it. Prints counts and option names, never hosts or values.
-/// Run with `SSHEDITOR_REAL_CONFIG=1 swift test --filter RealConfig`. If the config has a `Match exec` command,
-/// allow it with `SSHEDITOR_REAL_COMMAND`. `SSHEDITOR_REAL_MANAGED` names a folder that another tool writes.
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["SSHEDITOR_REAL_CONFIG"] == "1"))
+/// Run with `KITBAG_REAL_CONFIG=1 swift test --filter RealConfig`. If the config has a `Match exec` command,
+/// allow it with `KITBAG_REAL_COMMAND`. `KITBAG_REAL_MANAGED` names a folder that another tool writes.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["KITBAG_REAL_CONFIG"] == "1"))
 struct RealConfig {
     /// The only `Match exec` command the check may run.
-    static let knownCommand = ProcessInfo.processInfo.environment["SSHEDITOR_REAL_COMMAND"] ?? ""
-    static let managedFolders = ProcessInfo.processInfo.environment["SSHEDITOR_REAL_MANAGED"].map { [NSHomeDirectory() + "/.ssh/" + $0] } ?? []
+    static let knownCommand = ProcessInfo.processInfo.environment["KITBAG_REAL_COMMAND"] ?? ""
+    static let managedFolders = ProcessInfo.processInfo.environment["KITBAG_REAL_MANAGED"].map { [NSHomeDirectory() + "/.ssh/" + $0] } ?? []
 
     /// A value the way `ssh -G` prints it.
     static func printed(_ key: String, _ value: ResolvedValue) -> String {
@@ -73,10 +73,10 @@ struct RealConfig {
         var document = await store.current.root
         try #require(await store.current.matchCommands.subtracting([Self.knownCommand]).isEmpty)
         let start = ContinuousClock.now
-        try document.addHost(["ssheditor-check"], options: [("Port", .single("2222"))])
+        try document.addHost(["kitbag-check"], options: [("Port", .single("2222"))])
         let plan = try await store.plan([path: document], approvedCommands: [Self.knownCommand])
         #expect(plan.rejection == nil)
-        #expect(plan.affectedHosts == ["ssheditor-check"])
+        #expect(plan.affectedHosts == ["kitbag-check"])
         print("REAL plan affected=\(plan.affectedHosts.count) removedLines=\(plan.diffs[0].lines.count { $0.kind == .removed }) time=\(ContinuousClock.now - start)")
 
         // Without its Include line, every host behind it must be reported.

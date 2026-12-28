@@ -5,7 +5,7 @@ import Testing
 
 /// A throwaway home folder.
 final class Home {
-    let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "ssheditor-home-\(UUID().uuidString)")
+    let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "kitbag-home-\(UUID().uuidString)")
 
     init(_ config: String) throws {
         try FileManager.default.createDirectory(at: url.appending(path: ".ssh"), withIntermediateDirectories: true)
@@ -111,7 +111,7 @@ final class Home {
     /// Checks the scripts against each app's own commands, without opening the apps.
     @Test(arguments: [TerminalApp.iTerm, .terminal])
     func scriptsCompile(_ app: TerminalApp) async throws {
-        let output = FileManager.default.temporaryDirectory.appending(path: "ssheditor-\(UUID().uuidString).scpt")
+        let output = FileManager.default.temporaryDirectory.appending(path: "kitbag-\(UUID().uuidString).scpt")
         defer { try? FileManager.default.removeItem(at: output) }
         let result = try await CommandRunner.run("/usr/bin/osacompile", ["-e", try #require(app.script), "-o", output.path], timeout: .seconds(20))
         #expect(result.status == 0, "\(result.errorOutput)")

@@ -60,7 +60,9 @@ enum WindowSnapshot {
         let main = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.sheetParent == nil }
         // The Settings window isn't the main scene's.
         if let settings = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }) { return settings }
-        return NSApp.modalWindow ?? main?.attachedSheet ?? main?.childWindows?.last { $0.isVisible && $0.canBecomeKey } ?? main
+        var sheet = main?.attachedSheet
+        while let next = sheet?.attachedSheet { sheet = next }
+        return NSApp.modalWindow ?? sheet ?? main?.childWindows?.last { $0.isVisible && $0.canBecomeKey } ?? main
     }
 
     /// The edited lines, so a test can see exactly what a click did.

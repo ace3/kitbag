@@ -134,7 +134,7 @@ private final class FakeS3: Sendable {
         try await put(folder, place, ["/site/one", "/site/old", "/site/logs/keep.log"])
         func sync(_ from: String, _ source: any FilePlace, _ to: String, _ target: any FilePlace) async throws -> [String] {
             let preview = try await FileSync.compare(from, in: source, with: to, in: target, deleting: true, leavingOut: ["*.log"])
-            let copy = FileSync.copy(preview, preview.items, from: from, to: to, isMac: false)
+            let copy = FileSync.copy(preview, preview.items, from: from, to: to)
             try await copy.run((source, target), replacing: true)
             #expect(await copy.problems.isEmpty)
             return preview.items.map { "\($0.action) \($0.path)" }
@@ -145,6 +145,16 @@ private final class FakeS3: Sendable {
         #expect(try await sync("/site", place, folder["b"], mac) == ["add one", "add sub/two"])
         #expect(try await sync("/site", place, folder["b"], mac).isEmpty)
         #expect(folder.data("b/sub/two") == Data("2".utf8))
+        // What changed after the preview stays.
+        try await put(folder, place, ["/site/extra", "/site/more"])
+        let preview = try await FileSync.compare(folder["a"], in: mac, with: "/site", in: place, deleting: true, leavingOut: ["*.log"])
+        try await FileCopy(from: folder["a/one"], in: mac, to: "/site/extra", in: place).run(replacing: true)
+        let copy = FileSync.copy(preview, preview.items, from: folder["a"], to: "/site")
+        try await copy.run((mac, place), replacing: true)
+        #expect(await copy.removed == 1)
+        #expect(await copy.problems.map(\.path) == ["extra"])
+        #expect(try await place.entry("/site/extra", follow: true) != nil)
+        #expect(try await place.entry("/site/more", follow: true) == nil)
         // A mistyped folder of a bucket isn't an empty one.
         await #expect(throws: FileError.self) { try await sync("/siet", place, folder["b"], mac) }
     }
@@ -155,6 +165,8 @@ private final class FakeS3: Sendable {
         await #expect(throws: FileError.notFound) { try await s3.place(ledger: ledger).reader("/none") }
         await #expect { try await s3.place(ledger: ledger, key: "wrong").check() } throws: { if case .failed(let text)? = $0 as? FileError { text.contains("InvalidAccessKeyId") } else { false } }
         #expect(S3Tool.problem("\nCould not connect to the endpoint URL: \"https://x\"\n", 255) == .disconnected("Could not connect to the endpoint URL: \"https://x\""))
+        #expect(S3Tool.problem("aws: [ERROR]: An error occurred (InvalidAccessKeyId) when calling the ListBuckets operation: The key does not exist", 254) == .failed("The key does not exist (InvalidAccessKeyId)"))
+        #expect(S3Tool.problem("aws: [ERROR]: The config profile (x) could not be found", 255) == .failed("The config profile (x) could not be found"))
         #expect(S3Tool.problem("An error occurred (AccessDenied) when calling", 254) == .denied)
         await #expect(throws: FileError.self) { try await S3Place(S3Account(bucket: "b", endpoint: "http://example.com"), keys: nil, program: aws!, ledger: ledger).check() }
     }

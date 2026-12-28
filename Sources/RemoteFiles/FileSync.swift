@@ -198,7 +198,7 @@ public enum FileSync {
     }
 
     /// The copy that does it. `chosen` are the items of the preview that the user left on.
-    public static func copy(_ preview: Preview, _ chosen: [Item], from: String, to: String, isMac: Bool) -> TreeCopy {
+    public static func copy(_ preview: Preview, _ chosen: [Item], from: String, to: String) -> TreeCopy {
         var plan = FileTree.Plan()
         plan.folders = [to] + preview.folders
         plan.files = chosen.filter { $0.action != .delete }.map { FileTree.File(from: FilePath.join(from, $0.path), to: $0.target, size: $0.size) }

@@ -25,8 +25,17 @@ final class FileTransfer: Identifiable {
     private(set) var speed = 0.0
     @ObservationIgnored private var last: (time: ContinuousClock.Instant, bytes: UInt64)?
 
+    /// Makes the target like the source, as the user agreed to in a preview.
+    let isSync: Bool
+    /// Files a sync deleted.
+    var removed = 0
+
     init(_ source: FileSpot, _ from: String, _ target: FileSpot, _ to: String) {
-        (self.source, self.target, copy) = (source, target, TreeCopy(from: from, to: to))
+        (self.source, self.target, copy, isSync) = (source, target, TreeCopy(from: from, to: to), false)
+    }
+
+    init(syncing copy: TreeCopy, _ source: FileSpot, _ target: FileSpot) {
+        (self.source, self.target, self.copy, isSync, replaces) = (source, target, copy, true, true)
     }
 
     var name: String { FilePath.name(copy.from) }

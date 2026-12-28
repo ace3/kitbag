@@ -97,7 +97,11 @@ struct S3Tool: Sendable {
         if has("NoSuchKey", "404", "NoSuchUpload", "NotFound") { return .notFound }
         if has("PreconditionFailed", "ConditionalRequestConflict", "412") { return .exists }
         if has("AccessDenied", "403", "Forbidden") { return .denied }
-        let line = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
+        if has("NoSuchBucket") { return .failed("There is no bucket with this name.") }
+        var line = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
+        // “aws: [ERROR]: An error occurred (Code) when calling the Name operation: What went wrong”
+        if let match = line?.firstMatch(of: #/An error occurred (\(\w+\)) when calling the \w+ operation.*?: (.+)/#) { line = "\(match.2) \(match.1)" }
+        line = line?.replacing(#/^aws: \[ERROR\]: /#, with: "")
         let reason = Secrets.removed(from: line ?? "aws stopped with code \(status).")
         if ["Could not connect", "Connection was closed", "timeout on endpoint", "Connection reset", "(SlowDown)", "(ServiceUnavailable)", "(InternalError)", "(503)", "(500)"].contains(where: text.contains) { return .disconnected(reason) }
         return .failed(reason)

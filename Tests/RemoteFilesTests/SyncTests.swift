@@ -26,7 +26,7 @@ import Testing
         #expect(preview.same == 2 && preview.items.filter(\.isTargetNewer).map(\.path) == ["size"])
         // Looking changes nothing.
         #expect(folder.data("b/extra") != nil && folder.data("b/new") == nil)
-        let copy = FileSync.copy(preview, preview.items.filter { $0.path != "size" }, from: folder["a"], to: folder["b"], isMac: false)
+        let copy = FileSync.copy(preview, preview.items.filter { $0.path != "size" }, from: folder["a"], to: folder["b"])
         try await copy.run((mac, place), replacing: true)
         #expect(folder.data("b/sub/deep") == Data("2".utf8) && folder.data("b/newer") == Data("22".utf8) && folder.data("b/size") == Data("4444".utf8))
         #expect(!FileManager.default.fileExists(atPath: folder["b/gone"]) && folder.data("b/extra") == nil)
@@ -91,7 +91,7 @@ import Testing
         try await make(folder, [("a/x", "1", new), ("b/extra", "1", new), ("b/changed", "1", new)])
         let preview = try await FileSync.compare(folder["a"], in: mac, with: folder["b"], in: place, deleting: true, leavingOut: [])
         chmod(folder["a/x"], 0)
-        let copy = FileSync.copy(preview, preview.items, from: folder["a"], to: folder["b"], isMac: false)
+        let copy = FileSync.copy(preview, preview.items, from: folder["a"], to: folder["b"])
         try await copy.run((mac, place), replacing: true)
         #expect(folder.data("b/extra") != nil && folder.data("b/changed") != nil)
         #expect(await copy.problems.count == 2)
@@ -102,7 +102,7 @@ import Testing
         try await make(folder, [("a/x", "1", new), ("b/extra", "1", new)])
         let preview = try await FileSync.compare(folder["a"], in: mac, with: folder["b"], in: place, deleting: true, leavingOut: [])
         try folder.write(Data("important".utf8), "b/extra")
-        let copy = FileSync.copy(preview, preview.items, from: folder["a"], to: folder["b"], isMac: false)
+        let copy = FileSync.copy(preview, preview.items, from: folder["a"], to: folder["b"])
         try await copy.run((mac, place), replacing: true)
         #expect(folder.data("b/extra") == Data("important".utf8) && folder.data("b/x") != nil)
     }

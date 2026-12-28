@@ -1,13 +1,26 @@
 import AppKit
 import RemoteFiles
 
+/// An S3 bucket, or all buckets of an account, as the user set it up.
+struct Bucket: Hashable, Codable, Identifiable {
+    var id = UUID()
+    var name = ""
+    var account = S3Account()
+    /// The vault's secret with the access key. `nil` signs in with a profile of the aws command.
+    var secret: UUID?
+}
+
 /// What a pane can show.
 enum FileSpot: Hashable {
     case mac
     case server(String)
+    case bucket(Bucket)
 
-    var title: String { switch self { case .mac: "This Mac"; case .server(let alias): alias } }
-    var symbol: String { self == .mac ? "laptopcomputer" : "server.rack" }
+    var title: String { switch self { case .mac: "This Mac"; case .server(let alias): alias; case .bucket(let bucket): bucket.name } }
+    var symbol: String { switch self { case .mac: "laptopcomputer"; case .server: "server.rack"; case .bucket: "shippingbox" } }
+    var bucket: Bucket? { if case .bucket(let bucket) = self { bucket } else { nil } }
+    /// For links that are dragged between the panes.
+    fileprivate var key: String { switch self { case .mac: "mac"; case .server(let alias): "server \(alias)"; case .bucket(let bucket): "bucket \(bucket.id)" } }
 }
 
 /// One side of the Files page.
@@ -46,13 +59,13 @@ extension FileEntry {
 final class FilesModel {
     /// Something the user has to agree to first.
     enum Question: Identifiable {
-        case delete(FilePane, alias: String, folder: String, [FileEntry])
+        case delete(FileSpot, folder: String, [FileEntry])
         case replace(FileTransfer, [String])
         case overwrite(FileEdit)
 
         var id: String {
             switch self {
-            case .delete(_, let alias, let folder, let entries): "delete \(alias) \(folder) \(entries.map(\.name))"
+            case .delete(let spot, let folder, let entries): "delete \(spot.key) \(folder) \(entries.map(\.name))"
             case .replace(let transfer, _): "replace \(transfer.id)"
             case .overwrite(let edit): "overwrite \(edit.id)"
             }
@@ -70,9 +83,16 @@ final class FilesModel {
     private(set) var edits: [FileEdit] = []
     private(set) var questions: [Question] = []
     var permissions: Permissions?
+    /// Two folders that are being compared.
+    var sync: FolderSync?
+    /// The bucket that is being set up or changed.
+    var bucketDraft: Bucket?
+    private(set) var buckets: [Bucket] = (UserDefaults.standard.data(forKey: SettingKey.buckets)).flatMap { try? JSONDecoder().decode([Bucket].self, from: $0) } ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(buckets), forKey: SettingKey.buckets) }
+    }
 
     /// Asks for approval where a key wants it.
-    @ObservationIgnored var connect: (String) async throws -> SFTPPlace = { _ in throw FileError.failed("Kitbag is quitting.") }
+    @ObservationIgnored var connect: (FileSpot) async throws -> any FilePlace = { _ in throw FileError.failed("Kitbag is quitting.") }
     @ObservationIgnored var show: (Notice) -> Void = { _ in }
     @ObservationIgnored let mac: LocalPlace
     @ObservationIgnored private let home: String
@@ -82,33 +102,33 @@ final class FilesModel {
     // MARK: Connections
 
     private final class Connection {
-        let task: Task<SFTPPlace, Error>
+        let task: Task<any FilePlace, Error>
         var lastUse = ContinuousClock.now
-        init(_ task: Task<SFTPPlace, Error>) { self.task = task }
+        init(_ task: Task<any FilePlace, Error>) { self.task = task }
     }
-    /// One for each server, however many use it.
-    @ObservationIgnored private var connections: [String: Connection] = [:]
+    /// One for each server or bucket, however many use it.
+    @ObservationIgnored private var connections: [FileSpot: Connection] = [:]
     @ObservationIgnored private var cleaner: Task<Void, Never>?
     /// So a key that was approved once isn't usable all day.
     static let idleTime = Duration.seconds(15 * 60)
 
     func place(_ spot: FileSpot) async throws -> any FilePlace {
-        guard case .server(let alias) = spot else { return mac }
-        if let connection = connections[alias] {
+        guard spot != .mac else { return mac }
+        if let connection = connections[spot] {
             connection.lastUse = .now
             return try await connection.task.value
         }
-        let connection = Connection(Task { try await connect(alias) })
-        connections[alias] = connection
+        let connection = Connection(Task { try await connect(spot) })
+        connections[spot] = connection
         do {
             let place = try await connection.task.value
-            place.whenEnded { [weak self, weak connection] _ in
-                Task { @MainActor in if let self, let connection, self.connections[alias] === connection { self.connections[alias] = nil } }
+            (place as? SFTPPlace)?.whenEnded { [weak self, weak connection] _ in
+                Task { @MainActor in if let self, let connection, self.connections[spot] === connection { self.connections[spot] = nil } }
             }
             startCleaner()
             return place
         } catch {
-            if connections[alias] === connection { connections[alias] = nil }
+            if connections[spot] === connection { connections[spot] = nil }
             throw error
         }
     }
@@ -128,20 +148,57 @@ final class FilesModel {
     /// Closes what nothing shows or copies, and what wasn't used for a while.
     private func closeUnused() {
         let shown = [left, right].compactMap(\.spot)
-        for (alias, connection) in connections {
-            let spot = FileSpot.server(alias)
-            if transfers.contains(where: { $0.isActive && ($0.source == spot || $0.target == spot) }) || edits.contains(where: { $0.spot == spot && $0.state == .sending }) {
+        for (spot, connection) in connections {
+            if sync?.isComparing == true || transfers.contains(where: { $0.isActive && ($0.source == spot || $0.target == spot) }) || edits.contains(where: { $0.spot == spot && $0.state == .sending }) {
                 connection.lastUse = .now
             } else if !shown.contains(spot) || connection.lastUse.duration(to: .now) > Self.idleTime {
-                close(alias)
+                close(spot)
             }
         }
     }
 
-    private func close(_ alias: String) {
-        guard let connection = connections.removeValue(forKey: alias) else { return }
+    private func close(_ spot: FileSpot) {
+        guard let connection = connections.removeValue(forKey: spot) else { return }
         connection.task.cancel()
-        Task { try? await connection.task.value.disconnect() }
+        Task { await (try? connection.task.value as? SFTPPlace)?.disconnect() }
+    }
+
+    /// Forgets the access keys that came from the vault. A copy that is running ends with the one it has.
+    func closeBuckets() { for spot in connections.keys where spot.bucket?.secret != nil { close(spot) } }
+
+    // MARK: Buckets
+
+    /// Adds it or changes the one with its id.
+    func save(_ bucket: Bucket) {
+        let old = buckets.first { $0.id == bucket.id }
+        if let old { buckets = buckets.map { $0.id == bucket.id ? bucket : $0 }; close(.bucket(old)) } else { buckets.append(bucket) }
+        buckets.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let showing = [left, right].filter { $0.spot?.bucket?.id == bucket.id }
+        for pane in showing { open(.bucket(bucket), in: pane) }
+        if old == nil { open(.bucket(bucket), in: left.spot == nil || left.spot == .mac ? right : left) }
+    }
+
+    /// Only from this app. The bucket and its key in the vault stay.
+    func forget(_ bucket: Bucket) {
+        buckets.removeAll { $0.id == bucket.id }
+        for pane in [left, right] where pane.spot?.bucket?.id == bucket.id { open(.mac, in: pane) }
+        close(.bucket(bucket))
+    }
+
+    /// Anyone who has the link can download the file until it runs out.
+    func copyLink(_ entry: FileEntry, in pane: FilePane, for time: Duration) {
+        guard let spot = pane.spot else { return }
+        let path = FilePath.join(pane.path, entry.name)
+        Task {
+            do {
+                guard let place = try await place(spot) as? S3Place else { return }
+                let link = try await place.link(path, for: time)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(link, forType: .string)
+                let end = Date.now.addingTimeInterval(time / .seconds(1))
+                show(Notice(title: "Link Copied", message: "Anyone who has it can download “\(entry.name)” until \(end.formatted(date: .abbreviated, time: .shortened)). It ends sooner if the profile’s sign-in does."))
+            } catch { show(Notice(title: "Can’t Make a Link", message: Self.explain(error, spot))) }
+        }
     }
 
     // MARK: Looking around
@@ -215,6 +272,8 @@ final class FilesModel {
     private func change(_ pane: FilePane, _ title: String, _ body: @escaping (any FilePlace) async throws -> Void) {
         guard let spot = pane.spot else { return }
         let folder = pane.path
+        // Renaming a folder of a bucket copies everything in it.
+        pane.isLoading = true
         Task {
             do { try await body(place(spot)) } catch { show(Notice(title: title, message: Self.explain(error, spot))) }
             refresh(folder, on: spot)
@@ -245,11 +304,11 @@ final class FilesModel {
         }
     }
 
-    /// The Mac has a Trash. A server doesn't, so it asks first.
+    /// The Mac has a Trash. Servers and buckets don't, so it asks first.
     func delete(_ entries: [FileEntry], in pane: FilePane) {
         guard !entries.isEmpty, let spot = pane.spot else { return }
         if let bad = entries.first(where: \.isUnreadable) { return show(Notice(title: "Can’t Delete “\(bad.name)”", message: "Its name isn’t readable text. Delete it in a terminal.")) }
-        guard case .server(let alias) = spot else {
+        guard spot != .mac else {
             let folder = pane.path
             Task {
                 do { try await NSWorkspace.shared.recycle(entries.map { URL(fileURLWithPath: FilePath.join(folder, $0.name)) }) } catch { show(Notice(title: "Can’t Move It to the Trash", message: error.localizedDescription)) }
@@ -257,7 +316,7 @@ final class FilesModel {
             }
             return
         }
-        ask(.delete(pane, alias: alias, folder: pane.path, entries))
+        ask(.delete(spot, folder: pane.path, entries))
     }
 
     private func ask(_ question: Question) { questions.append(question) }
@@ -267,9 +326,8 @@ final class FilesModel {
         guard questions.contains(where: { $0.id == question.id }) else { return }
         questions.removeAll { $0.id == question.id }
         switch question {
-        case .delete(_, let alias, let folder, let entries):
+        case .delete(let spot, let folder, let entries):
             guard yes == true else { return }
-            let spot = FileSpot.server(alias)
             Task {
                 do {
                     let place = try await place(spot)
@@ -306,8 +364,8 @@ final class FilesModel {
             var spot = FileSpot.mac, path = url.path
             if !url.isFileURL {
                 // Any web page can offer such a link, so only what the other pane shows counts.
-                guard let (alias, file) = FileLink.read(url), other.spot == .server(alias), FilePath.parent(file) == other.path, other.entries.contains(where: { $0.name == FilePath.name(file) && !$0.isUnreadable }) else { return nil }
-                (spot, path) = (.server(alias), file)
+                guard let (key, file) = FileLink.read(url), let its = other.spot, its != .mac, its.key == key, FilePath.parent(file) == other.path, other.entries.contains(where: { $0.name == FilePath.name(file) && !$0.isUnreadable }) else { return nil }
+                (spot, path) = (its, file)
             }
             let to = FilePath.join(pane.path, FilePath.name(path))
             return spot == target && to == path ? nil : FileTransfer(spot, path, target, to)
@@ -349,7 +407,7 @@ final class FilesModel {
                 }
                 transfer.state = .running
                 try await transfer.copy.run(places, replacing: transfer.replaces == true)
-                (transfer.problems, transfer.skipped) = await (transfer.copy.problems, transfer.copy.skipped)
+                (transfer.problems, transfer.skipped, transfer.removed) = await (transfer.copy.problems, transfer.copy.skipped, transfer.copy.removed)
                 transfer.state = .done
             } catch {
                 // Pausing and canceling set the state themselves.
@@ -357,8 +415,48 @@ final class FilesModel {
             }
             transfer.look()
             refresh(FilePath.parent(transfer.copy.to), on: transfer.target)
+            if transfer.isSync { refresh(transfer.copy.to, on: transfer.target) }
             pump()
         }
+    }
+
+    // MARK: Syncing
+
+    /// From this pane's folder to the other's.
+    func startSync(from pane: FilePane) {
+        guard let source = pane.spot, let target = other(pane).spot, pane.isOpen, other(pane).isOpen else { return }
+        sync = FolderSync(.init(spot: source, path: pane.path), .init(spot: target, path: other(pane).path))
+    }
+
+    func compare(_ sync: FolderSync) {
+        guard !sync.isComparing else { return }
+        sync.keepLeavesOut()
+        let (from, to, deletes, patterns) = (sync.from, sync.to, sync.deletes, sync.patterns)
+        (sync.preview, sync.problem, sync.isComparing) = (nil, nil, true)
+        sync.task = Task {
+            do {
+                let source = try await place(from.spot), target = try await place(to.spot)
+                let preview = try await FileSync.compare(from.path, in: source, with: to.path, in: target, deleting: deletes, leavingOut: patterns)
+                guard !Task.isCancelled else { return }
+                sync.take(preview)
+            } catch {
+                guard !Task.isCancelled else { return }
+                sync.problem = Self.explain(error, from.spot == .mac ? to.spot : from.spot)
+            }
+            sync.isComparing = false
+        }
+    }
+
+    /// Does what the preview shows, as far as it is checked.
+    func run(_ sync: FolderSync) {
+        guard let preview = sync.preview, !sync.chosen.isEmpty else { return }
+        guard !transfers.contains(where: { !$0.isOver && $0.target == sync.to.spot && $0.copy.to == sync.to.path }) else {
+            sync.problem = "Another copy into this folder isn’t finished."
+            return
+        }
+        let copy = FileSync.copy(preview, sync.chosen, from: sync.from.path, to: sync.to.path)
+        add([FileTransfer(syncing: copy, sync.from.spot, sync.to.spot)])
+        self.sync = nil
     }
 
     func pause(_ transfer: FileTransfer) {
@@ -407,7 +505,7 @@ final class FilesModel {
 
     /// Opens a copy in the user's editor. Each time it is saved there, it goes back to the server.
     func edit(_ entry: FileEntry, in pane: FilePane) {
-        guard case .server? = pane.spot, let spot = pane.spot else { return }
+        guard let spot = pane.spot, spot != .mac else { return }
         let path = FilePath.join(pane.path, entry.name)
         if let open = edits.first(where: { $0.spot == spot && $0.path == path }) { return openEditor(open) }
         guard entry.size <= Self.editLimit else { return show(Notice(title: "“\(entry.name)” Is Too Large to Edit", message: "Copy it to this Mac instead.")) }
@@ -487,7 +585,7 @@ final class FilesModel {
     /// For `WindowSnapshot`.
     var summary: String {
         let panes = [left, right].map { "\($0.spot?.title ?? "-"):\($0.path) \($0.shown.map(\.name)) sel:\($0.selection.sorted()) \($0.problem ?? "")" }
-        return "\(panes) transfers:\(transfers.map { "\($0.name) \($0.state) \($0.bytes)/\($0.size) \($0.problems.map(\.reason))" }) edits:\(edits.map { "\($0.file) \($0.state)" }) questions:\(questions.count)"
+        return "\(panes) sync:\(sync.map { "\($0.from.path)>\($0.to.path) \($0.isComparing) \($0.preview?.items.map { "\($0.action) \($0.path)" } ?? []) off:\($0.off.count) \($0.problem ?? "")" } ?? "-") transfers:\(transfers.map { "\($0.name) \($0.state) \($0.bytes)/\($0.size) removed:\($0.removed) \($0.problems.map(\.reason))" }) edits:\(edits.map { "\($0.file) \($0.state)" }) questions:\(questions.count)"
     }
     #endif
 
@@ -509,17 +607,56 @@ final class FilesModel {
     }
 }
 
-/// A server's file as a link, for dragging between the panes.
+/// One folder made like another.
+@Observable
+final class FolderSync: Identifiable {
+    struct Side { let spot: FileSpot, path: String }
+
+    let id = UUID()
+    let first: Side, second: Side
+    var isTurned = false { didSet { forget() } }
+    var deletes = false { didSet { forget() } }
+    /// Names with spaces between them.
+    var leavesOut = UserDefaults.standard.string(forKey: SettingKey.syncLeavesOut) ?? ".DS_Store" { didSet { if leavesOut != oldValue { forget() } } }
+    fileprivate(set) var isComparing = false
+    fileprivate(set) var preview: FileSync.Preview?
+    fileprivate(set) var problem: String?
+    /// What the user doesn't want from the preview, by id.
+    var off: Set<String> = []
+    @ObservationIgnored fileprivate var task: Task<Void, Never>?
+
+    init(_ first: Side, _ second: Side) { (self.first, self.second) = (first, second) }
+
+    var from: Side { isTurned ? second : first }
+    var to: Side { isTurned ? first : second }
+    var patterns: [String] { leavesOut.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init) }
+    var chosen: [FileSync.Item] { preview?.items.filter { !off.contains($0.id) } ?? [] }
+
+    /// A preview only counts for what it was made with.
+    private func forget() {
+        stop()
+        (preview, problem, off) = (nil, nil, [])
+    }
+    func stop() {
+        task?.cancel()
+        isComparing = false
+    }
+    fileprivate func keepLeavesOut() { UserDefaults.standard.set(leavesOut, forKey: SettingKey.syncLeavesOut) }
+    /// Replacing a newer file is only for those who ask for it.
+    fileprivate func take(_ new: FileSync.Preview) { (preview, off) = (new, Set(new.items.filter(\.isTargetNewer).map(\.id))) }
+}
+
+/// A file of a server or bucket as a link, for dragging between the panes.
 enum FileLink {
-    static func make(_ alias: String, _ path: String) -> URL {
+    static func make(_ spot: FileSpot, _ path: String) -> URL {
         var link = URLComponents()
-        (link.scheme, link.host, link.queryItems) = ("kitbag-file", "server", [URLQueryItem(name: "host", value: alias), URLQueryItem(name: "path", value: path)])
+        (link.scheme, link.host, link.queryItems) = ("kitbag-file", "place", [URLQueryItem(name: "host", value: spot.key), URLQueryItem(name: "path", value: path)])
         return link.url!
     }
 
-    static func read(_ url: URL) -> (alias: String, path: String)? {
+    static func read(_ url: URL) -> (key: String, path: String)? {
         guard url.scheme == "kitbag-file", let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              let alias = items.first(where: { $0.name == "host" })?.value, let path = items.first(where: { $0.name == "path" })?.value else { return nil }
-        return (alias, path)
+              let key = items.first(where: { $0.name == "host" })?.value, let path = items.first(where: { $0.name == "path" })?.value else { return nil }
+        return (key, path)
     }
 }

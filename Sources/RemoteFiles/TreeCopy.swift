@@ -86,8 +86,16 @@ public actor TreeCopy {
         // Something may be missing that only the files to delete still have.
         guard problems.isEmpty else { return problems.append((to, "Nothing was deleted, because not everything was copied.")) }
         if let target = target as? S3Place {
-            try await target.delete(removals.map { ($0.target, $0.isFolder) })
-            removed += removals.count
+            // One look at the bucket and one request for a thousand files, instead of two for each.
+            let now = try await target.tree(to)?.entries ?? [:]
+            let good = removals.filter { item in
+                guard !item.isFolder, let entry = now[item.path] else { return item.isFolder }
+                if entry.size == item.size, entry.modified == item.targetDate { return true }
+                problems.append((item.path, "It changed since the preview, so it wasn’t deleted."))
+                return false
+            }
+            try await target.delete(good.map { ($0.target, $0.isFolder) })
+            removed += good.count
             return removals = []
         }
         while let item = removals.first {

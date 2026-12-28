@@ -225,8 +225,13 @@ final class AppModel {
         files.show = { [weak self] in self?.notice = $0 }
         files.connect = { [weak self] in
             guard let self else { throw FileError.failed("Kitbag is quitting.") }
-            return try await openFiles(on: $0)
+            return switch $0 {
+            case .mac: files.mac
+            case .server(let alias): try await openFiles(on: alias)
+            case .bucket(let bucket): try openBucket(bucket)
+            }
         }
+        vault.onLock.append { [weak self] in self?.files.closeBuckets() }
         agents.savedHosts = { [weak self] in Set(self?.loaded?.config.aliases ?? []) }
         agents.findTarget = { [weak self] in
             guard let self else { throw AgentError("Kitbag is quitting.") }
@@ -733,6 +738,13 @@ final class AppModel {
 
     /// The hosts that ssh knows, for the menus of the Files page.
     var fileHosts: [String] { inventory?.hosts.filter { !$0.isDisabled }.map(\.alias) ?? [] }
+
+    /// The key stays in memory for as long as the Files page uses the bucket.
+    func openBucket(_ bucket: Bucket, keys: S3Keys? = nil) throws -> S3Place {
+        guard let program = S3Store.program else { throw FileError.failed("Buckets need the aws command. Install it with: brew install awscli") }
+        let keys = try keys ?? bucket.secret.map(vault.keys)
+        return S3Place(bucket.account, keys: keys, program: program, ledger: "\(home)/Library/Application Support/Kitbag/uploads.json")
+    }
 
     /// A connection for the Files page. A key that asks before each use is approved here, once for the connection.
     private func openFiles(on alias: String) async throws -> SFTPPlace {

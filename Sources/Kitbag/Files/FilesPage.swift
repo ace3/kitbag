@@ -19,6 +19,8 @@ struct FilesPage: View {
         }
         .onAppear { files.start() }
         .sheet(item: $files.permissions) { PermissionsSheet(files: files, target: $0) }
+        .sheet(item: $files.bucketDraft) { BucketSheet(model: model, bucket: $0) }
+        .sheet(item: $files.sync) { SyncSheet(files: files, sync: $0) }
         .modifier(FileQuestions(files: files))
     }
 }
@@ -80,7 +82,7 @@ private struct PaneView: View {
     @ViewBuilder private var content: some View {
         if pane.spot == nil {
             ContentUnavailableView {
-                Label("Choose a Server", systemImage: "server.rack")
+                Label("Choose a Server or Bucket", systemImage: "server.rack")
             } description: {
                 Text("Its files show up here, next to those of this Mac.")
             } actions: {
@@ -93,6 +95,10 @@ private struct PaneView: View {
             } description: { Text(problem).textSelection(.enabled) } actions: {
                 Button("Try Again") { files.reload(pane) }.glassButton(prominent: true)
                 if case .server(let alias)? = pane.spot { Button("Open a Terminal") { model.openTerminal(alias) }.glassButton() }
+                if let bucket = pane.spot?.bucket {
+                    if bucket.secret != nil, model.vault.phase != .unlocked { Button("Open the Vault") { model.page = .vault }.glassButton() }
+                    Button("Bucket Settings…") { files.bucketDraft = bucket }.glassButton()
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -145,7 +151,7 @@ private struct PaneView: View {
         let path = FilePath.join(pane.path, entry.name)
         return switch pane.spot {
         case .mac?: NSItemProvider(object: URL(fileURLWithPath: path) as NSURL)
-        case .server(let alias)? where !entry.isUnreadable: NSItemProvider(object: FileLink.make(alias, path) as NSURL)
+        case let spot? where !entry.isUnreadable: NSItemProvider(object: FileLink.make(spot, path) as NSURL)
         default: nil
         }
     }
@@ -154,9 +160,16 @@ private struct PaneView: View {
         Group {
             Button("New Folder…") { model.prompt = NamePrompt(title: "New Folder", action: "Make") { files.makeFolder($0, in: pane) } }
             Button("Refresh") { files.reload(pane) }
-            Button("Home Folder") { files.go(to: nil, in: pane) }
+            Button(pane.spot?.bucket == nil ? "Home Folder" : "Top Folder") { files.go(to: nil, in: pane) }
         }
         .disabled(!pane.isOpen)
+        Button("Sync to \(files.other(pane).spot?.title ?? "the Other Side")…") { files.startSync(from: pane) }.disabled(!pane.isOpen || !files.other(pane).isOpen)
+        if let bucket = pane.spot?.bucket {
+            Divider()
+            Button("Bucket Settings…") { files.bucketDraft = bucket }
+            Button("Remove “\(bucket.name)” From Kitbag") { files.forget(bucket) }.help("The bucket itself and its key in the vault stay")
+            Divider()
+        }
         Toggle("Show Hidden Files", isOn: $pane.showsHidden)
         Divider()
         Button("Edit With: \(FilesModel.editor.map { FileManager.default.displayName(atPath: $0.path) } ?? "None")…", action: chooseEditor)
@@ -164,7 +177,7 @@ private struct PaneView: View {
 
     private func chooseEditor() {
         let panel = NSOpenPanel()
-        panel.message = "Choose the app that opens files of a server."
+        panel.message = "Choose the app that opens files of servers and buckets."
         panel.prompt = "Choose"
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
@@ -183,7 +196,14 @@ private struct PaneView: View {
             Divider()
             if entries.count == 1, let entry = entries.first, !entry.isUnreadable, let spot = pane.spot {
                 Button("Rename…") { model.prompt = NamePrompt(title: "Rename “\(entry.name)”", action: "Rename", text: entry.name) { files.rename(entry, to: $0, in: pane) } }
-                Button("Permissions…") { files.permissions = .init(pane: pane, spot: spot, path: FilePath.join(pane.path, entry.name), entry: entry) }.disabled(entry.kind == .link || entry.mode == nil)
+                if pane.spot?.bucket == nil { Button("Permissions…") { files.permissions = .init(pane: pane, spot: spot, path: FilePath.join(pane.path, entry.name), entry: entry) }.disabled(entry.kind == .link || entry.mode == nil) }
+                if pane.spot?.bucket != nil, entry.kind == .file {
+                    Menu("Copy Link") {
+                        Button("For 1 Hour") { files.copyLink(entry, in: pane, for: .seconds(3600)) }
+                        Button("For 1 Day") { files.copyLink(entry, in: pane, for: .seconds(86400)) }
+                        Button("For 7 Days") { files.copyLink(entry, in: pane, for: .seconds(7 * 86400)) }
+                    }
+                }
             }
             if pane.spot == .mac {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(entries.map { URL(fileURLWithPath: FilePath.join(pane.path, $0.name)) }) }
@@ -207,6 +227,9 @@ private struct PlaceChoices: View {
         Button { files.open(.mac, in: pane) } label: { Label("This Mac", systemImage: FileSpot.mac.symbol) }
         Divider()
         ForEach(model.fileHosts, id: \.self) { alias in Button(alias) { files.open(.server(alias), in: pane) } }
+        Divider()
+        ForEach(files.buckets) { bucket in Button { files.open(.bucket(bucket), in: pane) } label: { Label(bucket.name, systemImage: FileSpot.bucket(bucket).symbol) } }
+        Button("Add an S3 Bucket…") { files.bucketDraft = Bucket() }
     }
 }
 
@@ -277,7 +300,7 @@ private struct TransferRow: View {
     let transfer: FileTransfer
 
     var body: some View {
-        WorkRow(symbol: transfer.target == .mac ? "arrow.down.circle" : "arrow.up.circle", name: "\(transfer.name) → \(transfer.target.title)", detail: detail,
+        WorkRow(symbol: transfer.isSync ? "arrow.triangle.2.circlepath" : transfer.target == .mac ? "arrow.down.circle" : "arrow.up.circle", name: "\(transfer.name) → \(transfer.target.title)", detail: detail,
                 progress: transfer.state == .running || transfer.state == .paused ? transfer.size == 0 ? 0 : Double(transfer.bytes) / Double(transfer.size) : nil, isProblem: isProblem) {
             if transfer.isRunning || transfer.state == .waiting { Button("Pause \(transfer.name)", systemImage: "pause.fill") { files.pause(transfer) }.help("Pause") }
             if transfer.canResume { Button("Resume \(transfer.name)", systemImage: "arrow.clockwise") { files.resume(transfer) }.help("Go on") }
@@ -302,12 +325,14 @@ private struct TransferRow: View {
         case .failed(let reason): return "Stopped at \(done) of \(size). \(reason)"
         case .canceled: return "Stopping"
         case .done:
+            let deleted = transfer.removed > 0 ? ", deleted \(transfer.removed)" : ""
+            if transfer.isSync, transfer.problems.isEmpty { return "Synced: copied \(transfer.files) \(transfer.files == 1 ? "file" : "files")\(deleted)" }
             guard let first = transfer.problems.first else {
                 if transfer.skipped == transfer.files, transfer.files > 0 { return "Nothing copied, because it was there already" }
                 if transfer.skipped > 0 { return "Copied \(transfer.files - transfer.skipped) of \(transfer.files) files. The rest was there already." }
                 return "Copied \(size)\(transfer.files > 1 ? ", \(transfer.files) files" : "")"
             }
-            return "Copied, except \(transfer.problems.count == 1 ? "" : "\(transfer.problems.count) items, such as ")\(FilePath.name(first.path)): \(first.reason)"
+            return "\(transfer.isSync ? "Synced" : "Copied")\(deleted), except \(transfer.problems.count == 1 ? "" : "\(transfer.problems.count) items, such as ")\(FilePath.name(first.path)): \(first.reason)"
         }
     }
 }
@@ -320,20 +345,20 @@ private struct EditRow: View {
         WorkRow(symbol: "pencil.circle", name: "\(edit.name) on \(edit.spot.title)", detail: detail, isProblem: isProblem) {
             if case .failed = edit.state { again }
             if edit.state == .kept { again }
-            Button("Stop editing \(edit.name)", systemImage: "xmark") { files.stop(edit) }.help("Stop sending it to the server")
+            Button("Stop editing \(edit.name)", systemImage: "xmark") { files.stop(edit) }.help("Stop sending it to \(edit.spot.title)")
         }
     }
 
-    private var again: some View { Button("Send \(edit.name) again", systemImage: "arrow.clockwise") { files.send(edit, overwriting: false) }.help("Send it to the server") }
+    private var again: some View { Button("Send \(edit.name) again", systemImage: "arrow.clockwise") { files.send(edit, overwriting: false) }.help("Send it to \(edit.spot.title)") }
     private var isProblem: Bool { if case .failed = edit.state { true } else { edit.state == .kept } }
 
     private var detail: String {
         switch edit.state {
         case .opening: "Opening"
-        case .open: "Open in your editor. Each time you save, it goes to the server."
+        case .open: "Open in your editor. Each time you save, it goes to \(edit.spot.title)."
         case .sending: "Sending"
         case .asking: "Waiting for your answer"
-        case .kept: "Not sent, because the server’s file changed"
+        case .kept: "Not sent, because the file on \(edit.spot.title) changed"
         case .sentAt(let date): "Sent at \(date.formatted(date: .omitted, time: .standard))"
         case .failed(let reason): "Not sent. \(reason)"
         }
@@ -357,7 +382,7 @@ private struct FileQuestions: ViewModifier {
                 Button("Skip") { files.answer(question, false) }
                 Button("Cancel", role: .cancel) { files.answer(question, nil) }
             case .overwrite:
-                Button("Replace the Server’s File", role: .destructive) { files.answer(question, true) }
+                Button("Replace It", role: .destructive) { files.answer(question, true) }
                 Button("Don’t Send", role: .cancel) { files.answer(question, nil) }
             }
         } message: { Text(message($0)) }
@@ -365,7 +390,7 @@ private struct FileQuestions: ViewModifier {
 
     private func title(_ question: FilesModel.Question?) -> String {
         switch question {
-        case .delete(_, let alias, _, let entries)?: entries.count == 1 ? "Delete “\(entries[0].name)” from “\(alias)”?" : "Delete \(entries.count) items from “\(alias)”?"
+        case .delete(let spot, _, let entries)?: entries.count == 1 ? "Delete “\(entries[0].name)” from “\(spot.title)”?" : "Delete \(entries.count) items from “\(spot.title)”?"
         case .replace(let transfer, let there)?: there.count == 1 ? "“\(FilePath.name(there[0]))” is already on \(transfer.target.title)" : "\(there.count) files are already on \(transfer.target.title)"
         case .overwrite(let edit)?: "“\(edit.name)” changed on “\(edit.spot.title)”"
         case nil: ""
@@ -374,8 +399,8 @@ private struct FileQuestions: ViewModifier {
 
     private func message(_ question: FilesModel.Question) -> String {
         switch question {
-        case .delete(_, _, let folder, let entries):
-            "\(list(entries.map { $0.kind == .folder ? "\($0.name) and everything in it" : $0.name }))\n\nIn \(folder). A server has no Trash, so this can’t be undone."
+        case .delete(let spot, let folder, let entries):
+            "\(list(entries.map { $0.kind == .folder ? "\($0.name) and everything in it" : $0.name }))\n\nIn \(folder). \(spot.bucket == nil ? "A server has no Trash, so this can’t be undone." : "This can’t be undone, unless the bucket keeps old versions.")"
         case .replace(_, let there): "\(list(there))\n\nSkip copies only what isn’t there yet."
         case .overwrite(let edit): "Someone else changed \(edit.path) since you opened it. Replacing it loses their changes. If you don’t send yours, they stay in your editor."
         }

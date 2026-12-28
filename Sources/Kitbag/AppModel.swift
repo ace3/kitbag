@@ -54,7 +54,7 @@ enum ThemeMode: String {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, snippets, calculator
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, snippets, calculator, disk
 
     var id: Self { self }
 
@@ -73,6 +73,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .files: "Files"
         case .snippets: "Snippets"
         case .calculator: "Calculator"
+        case .disk: "Disk Usage"
         }
     }
 
@@ -91,6 +92,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .files: "folder"
         case .snippets: "text.page"
         case .calculator: "plus.forwardslash.minus"
+        case .disk: "chart.pie"
         }
     }
 }
@@ -157,6 +159,7 @@ final class AppModel {
     let snippets: SnippetsModel
     let calculator: CalculatorModel
     let quickCalculator: QuickCalculator
+    let disk: DiskModel
     /// A key file that needs its passphrase before the vault can take it.
     var lockedKeyFile: String?
 
@@ -227,6 +230,7 @@ final class AppModel {
         snippets = SnippetsModel(home: home, defaults: defaults)
         calculator = CalculatorModel(home: home, defaults: defaults)
         quickCalculator = QuickCalculator(defaults: defaults)
+        disk = DiskModel(home: home)
         spaceID = defaults.string(forKey: SettingKey.currentGroup)
         browser.showVault = { [weak self] in
             self?.openWindow()
@@ -236,6 +240,7 @@ final class AppModel {
         snippets.show = { [weak self] in self?.notice = $0 }
         calculator.show = { [weak self] in self?.notice = $0 }
         quickCalculator.model = self
+        disk.show = { [weak self] in self?.notice = $0 }
         files.connect = { [weak self] in
             guard let self else { throw FileError.failed("Kitbag is quitting.") }
             return switch $0 {
@@ -808,10 +813,11 @@ final class AppModel {
     }
 
     /// In the folder of the open tab, if that is one of this Mac too.
-    func openLocalTerminal(in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
+    /// In `folder`, or where the open tab is.
+    func openLocalTerminal(folder: String? = nil, in old: TerminalSession? = nil, waiting: TerminalSession.Waiting? = nil) {
         finishEditing()
         let current = old ?? terminals.selected
-        terminals.openLocal(folder: current.flatMap { $0.isLocal ? $0.screen.folder : nil } ?? home, home: home, in: old, waiting: waiting)
+        terminals.openLocal(folder: folder ?? current.flatMap { $0.isLocal ? $0.screen.folder : nil } ?? home, home: home, in: old, waiting: waiting)
         page = .terminal
     }
 

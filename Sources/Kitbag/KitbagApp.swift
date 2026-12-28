@@ -319,6 +319,7 @@ private struct GoMenu: View {
         case .files: KeyboardShortcut("f", modifiers: [.command, .option])
         case .snippets: KeyboardShortcut("s", modifiers: [.command, .option])
         case .calculator: KeyboardShortcut("c", modifiers: [.command, .option])
+        case .disk: KeyboardShortcut("u", modifiers: [.command, .option])
         default: KeyboardShortcut(KeyEquivalent(Character("\((index + 1) % 10)")), modifiers: .command)
         }
     }

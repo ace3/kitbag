@@ -67,6 +67,9 @@ private struct TerminalSettingsView: View {
     @AppStorage(SettingKey.terminalFontSize) private var size = 13.0
     @AppStorage(SettingKey.terminalOptionIsMeta) private var optionIsMeta = true
     @AppStorage(SettingKey.terminalServersCopy) private var serversCopy = true
+    @AppStorage(SettingKey.terminalNotifies) private var notifies = true
+    @AppStorage(SettingKey.terminalServersNotify) private var serversNotify = true
+    @ViewState private var areNotificationsOff = false
 
     var body: some View {
         Form {
@@ -85,9 +88,19 @@ private struct TerminalSettingsView: View {
             } header: { Text("Terminal in Kitbag") } footer: {
                 Text("tmux and editors on a server copy this way. Servers can never read the clipboard.").font(.caption).foregroundStyle(.secondary)
             }
+            Section {
+                Toggle("From programs on this Mac", isOn: $notifies)
+                Toggle("From programs on servers", isOn: $serversNotify)
+                if areNotificationsOff, notifies || serversNotify {
+                    Label("macOS doesn’t let Kitbag show notifications. Allow it under System Settings › Notifications.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+            } header: { Text("Notifications from the terminal") } footer: {
+                Text("Shown when a program asks for one while you look at something else. The first line is always the host’s name.").font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
+        .task { areNotificationsOff = await Reminders.areOff() }
         .onChange(of: [font, "\(size)", "\(optionIsMeta)"]) { model.terminals.applySettings() }
     }
 }

@@ -33,6 +33,12 @@ final class TerminalSession: Identifiable {
     fileprivate(set) var phase = Phase.running
     fileprivate(set) var screen = TerminalScreen()
     @ObservationIgnored fileprivate var agent: PrivateAgent?
+    /// A program in it sent a notification that the user hasn't seen yet.
+    fileprivate(set) var hasNotice = false
+    @ObservationIgnored fileprivate var limit = NoticeLimit()
+
+    /// It is in the window that takes the keys, so nothing has to point there.
+    var isInSight: Bool { screen.view.window?.isKeyWindow == true }
 
     fileprivate init(alias: String, isLocal: Bool) { (self.alias, self.isLocal) = (alias, isLocal) }
 
@@ -202,6 +208,7 @@ final class TerminalsModel {
         if let waiting { session.waiting = waiting }
         let screen = session.screen
         screen.onTitle = { [weak session] title in session?.title = String(title.filter { !$0.isNewline }.prefix(60)) }
+        screen.onNotice = { [weak self, weak session] in if let session { self?.notify(session, title: $0, text: $1) } }
         screen.onEnd = { [weak self, weak session, weak screen] code in
             guard let self, let session, session.screen === screen else { return }
             session.phase = .ended(code)
@@ -211,6 +218,29 @@ final class TerminalsModel {
             if code == 0 || (session.isLocal && code != nil && session.start.duration(to: .now) > .seconds(2)) { remove(session) }
         }
         return session
+    }
+
+    // MARK: Notifications
+
+    /// Shows what a program wants to tell, unless the user is looking at it already.
+    private func notify(_ session: TerminalSession, title: String, text: String) {
+        guard UserDefaults.standard.bool(forKey: session.isLocal ? SettingKey.terminalNotifies : SettingKey.terminalServersNotify),
+              !session.isInSight, group(of: session) != nil, let notice = TerminalNotice(title: title, text: text) else { return }
+        session.hasNotice = true
+        // The dot stays either way.
+        guard session.limit.allows() else { return }
+        // The host's own name comes first, because the rest is up to the program.
+        Reminders.show(title: session.alias, subtitle: notice.title, text: notice.text, terminal: session.id)
+    }
+
+    /// Takes away the dots and notifications of terminals that the user sees now.
+    func noticeSeen() {
+        for session in sessions where session.hasNotice && session.isInSight { forgetNotice(of: session) }
+    }
+
+    private func forgetNotice(of session: TerminalSession) {
+        session.hasNotice = false
+        Reminders.remove(terminal: session.id)
     }
 
     func close(_ session: TerminalSession) { close([session], isTab: group(of: session)?.tab(of: session)?.panes.ids.count == 1) }
@@ -240,6 +270,7 @@ final class TerminalsModel {
         for session in closing where group(of: session) != nil {
             session.screen.stop()
             dropAgent(of: session)
+            if session.hasNotice { forgetNotice(of: session) }
             remove(session)
         }
     }

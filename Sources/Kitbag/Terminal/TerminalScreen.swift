@@ -8,6 +8,8 @@ final class TerminalScreen {
     /// With the exit code, or `nil` if a signal ended the program.
     var onEnd: (Int32?) -> Void = { _ in }
     var onTitle: (String) -> Void = { _ in }
+    /// A program asks to show a notification, with a title that may be empty.
+    var onNotice: (_ title: String, _ text: String) -> Void = { _, _ in }
 
     private let terminal: LocalProcessTerminalView
     private let link: TerminalLink
@@ -25,6 +27,7 @@ final class TerminalScreen {
         terminal.minimumContrastRatio = 3
         process.onEnd = { [weak self] in self?.onEnd($0) }
         link.onTitle = { [weak self] in self?.onTitle($0) }
+        link.onNotice = { [weak self] in self?.onNotice($0, $1) }
         applySettings()
     }
 
@@ -103,12 +106,14 @@ final class TerminalScreen {
 private final class TerminalLink: TerminalViewDelegate {
     private unowned let view: LocalProcessTerminalView
     var onTitle: (String) -> Void = { _ in }
+    var onNotice: (String, String) -> Void = { _, _ in }
 
     init(_ view: LocalProcessTerminalView) { self.view = view }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { view.sizeChanged(source: source, newCols: newCols, newRows: newRows) }
     func send(source: TerminalView, data: ArraySlice<UInt8>) { view.send(source: source, data: data) }
     func setTerminalTitle(source: TerminalView, title: String) { onTitle(title) }
+    func notification(source: TerminalView, title: String, body: String) { onNotice(title, body) }
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func scrolled(source: TerminalView, position: Double) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}

@@ -16,6 +16,9 @@ enum SettingKey {
     static let terminalOptionIsMeta = "terminalOptionIsMeta"
     /// Whether programs on a server may put text on the clipboard.
     static let terminalServersCopy = "terminalServersCopy"
+    /// Whether programs on this Mac and on servers may show notifications.
+    static let terminalNotifies = "terminalNotifies"
+    static let terminalServersNotify = "terminalServersNotify"
     /// Hosts whose session tmux or screen keeps, such as `web1: tmux:main`.
     static let sessionKeepers = "sessionKeepers"
     /// `Match exec` commands the user has allowed `ssh -G` to run.
@@ -68,6 +71,8 @@ enum SettingKey {
             terminalFontSize: 13.0,
             terminalOptionIsMeta: true,
             terminalServersCopy: true,
+            terminalNotifies: true,
+            terminalServersNotify: true,
             terminalWindowHides: true,
             // Resume would photograph the window after every change; `MainWindowSetup` saves the frame instead.
             "ApplePersistenceIgnoreState": true,

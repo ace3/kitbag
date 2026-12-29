@@ -87,9 +87,9 @@ private struct HostTunnels: View {
                 Button(alias) { model.host(named: alias).map(model.show) }.buttonStyle(.plain).font(.headline).help("Show this host")
                 if state == .connecting { ProgressView().controlSize(.small).accessibilityLabel("Connecting") }
                 Spacer()
-                if let state { action(state) }
+                if let state { ServerLinkButton(model: model, state: state) { tunnels.open(alias, byUser: true) } }
             }
-            if let text = text(state) {
+            if let text = state?.text(afterUnlock: "The tunnel opens when you unlock it.") {
                 Label(text, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } else if let trouble = tunnels.troubles[alias] {
                 Label(trouble, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -97,29 +97,6 @@ private struct HostTunnels: View {
             GlassGroup {
                 VStack(spacing: 0) { ForEach(forwards) { ForwardLine(model: model, tunnels: tunnels, item: $0).optionRow(isLast: $0 == forwards.last) } }
             }
-        }
-    }
-
-    private func text(_ state: TunnelsModel.State?) -> String? {
-        switch state {
-        case nil, .connecting, .open: nil
-        case .waiting(let reason): "Connection lost. Kitbag keeps trying. \(reason)"
-        case .needsSignIn(let place): "Cloudflare wants you to sign in to \(place.hostname)."
-        case .needsApproval(let key): "The key “\(key)” asks before each use."
-        case .needsVault: "The key is in the vault. The tunnel opens when you unlock it."
-        case .failed(let reason): reason
-        }
-    }
-
-    @ViewBuilder
-    private func action(_ state: TunnelsModel.State) -> some View {
-        switch state {
-        case .connecting, .open: EmptyView()
-        case .waiting: Button("Try Now") { tunnels.open(alias, byUser: true) }.glassButton()
-        case .needsSignIn(let place): Button(model.isSigningIn ? "Waiting for the Browser…" : "Sign In…") { model.signIn(to: place, tunnelsOf: alias) }.glassButton().disabled(model.isSigningIn)
-        case .needsApproval: Button("Allow…") { tunnels.open(alias, byUser: true) }.glassButton()
-        case .needsVault: Button("Unlock the Vault…") { model.page = .vault }.glassButton()
-        case .failed: Button("Try Again") { tunnels.open(alias, byUser: true) }.glassButton()
         }
     }
 }

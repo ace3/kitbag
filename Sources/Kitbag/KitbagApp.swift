@@ -84,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         KitbagApp.model.files.quit()
         KitbagApp.model.tunnels.quit()
+        KitbagApp.model.servers.quit()
         KitbagApp.model.agents.stop()
         KitbagApp.model.browser.stop()
     }
@@ -244,6 +245,7 @@ private struct AppCommands: Commands {
             Button("New Host…") { model.finishEditing(); model.page = .hosts; model.sheet = .newHost }
                 .keyboardShortcut("n", modifiers: .command)
             Button("New Host From Google Cloud…") { model.finishEditing(); model.page = .hosts; model.sheet = .googleCloud }
+            Button("Add Hosts From Tailscale…") { model.finishEditing(); model.page = .hosts; model.sheet = .tailscale }
             Button("New Group…") { model.promptForGroup(in: nil) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
         }

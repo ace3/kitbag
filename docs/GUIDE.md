@@ -8,6 +8,9 @@
 - [Connect and test](#connect-and-test)
 - [Use the built-in terminal](#use-the-built-in-terminal)
 - [Copy and edit files on a server](#copy-and-edit-files-on-a-server)
+- [See how your servers are doing](#see-how-your-servers-are-doing)
+- [Manage containers on a server](#manage-containers-on-a-server)
+- [Run a command on several hosts](#run-a-command-on-several-hosts)
 - [Open a server's ports on this Mac](#open-a-servers-ports-on-this-mac)
 - [Open an S3 bucket](#open-an-s3-bucket)
 - [Open Google Drive or Dropbox](#open-google-drive-or-dropbox)
@@ -17,6 +20,7 @@
 - [Calculate](#calculate)
 - [See what fills your disk](#see-what-fills-your-disk)
 - [Add a Google Cloud machine](#add-a-google-cloud-machine)
+- [Add hosts from Tailscale](#add-hosts-from-tailscale)
 - [Move your keys into the vault](#move-your-keys-into-the-vault)
 - [Keep secrets in the vault](#keep-secrets-in-the-vault)
 - [Keep passwords in the vault](#keep-passwords-in-the-vault)
@@ -158,6 +162,56 @@ Choose **Browse Files** in a host's **…** menu, or press ⇧⌘B. The **Files*
 It needs a server that offers SFTP, which nearly all SSH servers do, and a login with a key. It can't ask for a password or accept a new host key, so connect to a new server once in the terminal first. A key set to **Ask before each use** needs one approval per connection. Connections close when neither side shows the server, or after 15 minutes without use.
 
 AI agents can't use this page.
+
+## See how your servers are doing
+
+The **Overview** page shows how busy your servers are, how full their disks are, and what needs a look. Click **+** to choose servers, or choose **Show Overview** in a host's **…** menu.
+
+![Three servers with their processor, memory and disk use](images/overview.png)
+
+Click a server for more: memory, swap, load, every disk, failed services with their log, and the busiest programs.
+
+Something turns orange when:
+
+- a disk or the memory is at least 90% full,
+- a service has failed,
+- the server had far more to do than its processors manage, for the last five minutes, or
+- Debian or Ubuntu wants a restart after an update.
+
+Good to know:
+
+- **Nothing is installed or changed on the server.** Kitbag signs in with `ssh` and reads what the system says about itself.
+- **It only looks while you do.** The numbers renew every few seconds while the page is in sight. Two minutes after you leave it, the connections close. It sends no alarms.
+- **Systems:** Linux and macOS. FreeBSD shows less. Failed services need systemd, which most Linux servers use. Network drives are left out.
+- **When it needs you:** for a key set to **Ask before each use**, an expired Cloudflare sign-in or a locked vault, the server shows a button.
+
+It needs a login with a key and a known host key, so connect to a new server once in the terminal first. AI agents can't use this page.
+
+## Manage containers on a server
+
+Open a server on the **Overview** page and choose **Containers**. Kitbag uses the `docker` or `podman` command on the server, so this Mac needs neither.
+
+![The containers of a server, by project](images/containers.png)
+
+- **Logs** opens a terminal tab with the last 200 lines and everything new.
+- **…** › **Open a Shell** opens a terminal inside the container. A few images have no shell.
+- **…** › **Start**, **Stop** and **Restart** ask first.
+
+Containers from Docker Compose are grouped by project. An orange dot means that a container fails its own health check, or keeps restarting.
+
+If Kitbag says that your user may not use Docker, the server's administrator has to allow it. Access to Docker is as powerful as root on that server, so Kitbag doesn't change this for you. Podman only shows the containers of the user you sign in as.
+
+## Run a command on several hosts
+
+On the **Overview** page, choose **Run a Command**. Pick hosts on the left, type the command and click **Run on … Hosts…**. Kitbag shows the exact command and every host once more before anything runs. **Try on One First…** runs it only on the first one.
+
+Hosts with the same answer are shown together, and those with a problem come first.
+
+- **No questions.** The command can't ask for anything, such as a password for `sudo`.
+- **A few at a time.** Kitbag runs it on five hosts at once, and on two at once behind the same jump host.
+- **Stop** ends the connections. A command that already started may go on running on the server.
+- **Keys** set to **Ask before each use** are approved once for all chosen hosts.
+- Kitbag keeps the first 200 KB of each answer, and waits up to an hour. It doesn't save commands or answers.
 
 ## Open a server's ports on this Mac
 
@@ -374,6 +428,14 @@ You need Google's [gcloud](https://cloud.google.com/sdk/docs/install), signed in
 4. Click **Add**, then **Review and Save**.
 
 From then on it is an ordinary host for the terminal, tests, files and agents. The app takes the user name and the way there from what `gcloud compute ssh` itself would do: straight to a public address, or through Google's tunnel (IAP) if there is none. If a public address changes later, edit the host's address or add the machine again. Machines that want a new certificate for each sign-in aren't supported.
+
+## Add hosts from Tailscale
+
+Choose **File › Add Hosts From Tailscale…**. Kitbag asks the Tailscale app on this Mac for your computers. Tick the ones you want, fill in the user, and click **Add**. They become ordinary hosts with their Tailscale name as the address, and nothing is saved before you review it.
+
+- Phones and VPN exits are left out.
+- **Offline** means not connected to Tailscale. A computer that is online may still not take `ssh`.
+- If your network uses Tailscale SSH and asks you to sign in again in the browser, do that in the terminal. Pages that connect in the background can't.
 
 ## Move your keys into the vault
 

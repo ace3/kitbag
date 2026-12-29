@@ -19,6 +19,12 @@ final class TerminalSession: Identifiable {
         let runs: Bool
     }
 
+    /// Something other than a shell, such as the logs of a container.
+    struct RemoteTask {
+        let title: String
+        let command: String
+    }
+
     let id = UUID()
     /// The host's name, or “This Mac”.
     let alias: String
@@ -28,6 +34,7 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored fileprivate var start = ContinuousClock.now
     var waiting: Waiting?
     fileprivate(set) var keeper: SessionKeeper?
+    fileprivate(set) var task: RemoteTask?
     /// What the server calls it. Not to be trusted, so it is only shown next to the host's own name.
     fileprivate(set) var title = ""
     fileprivate(set) var phase = Phase.running
@@ -183,9 +190,10 @@ final class TerminalsModel {
         environment.merging(["TERM": "xterm-256color", "COLORTERM": "truecolor"]) { $1 }
     }
 
-    func open(_ alias: String, _ arguments: [String], keeper: SessionKeeper?, agent: PrivateAgent?, home: String, at place: TerminalPlace, waiting: TerminalSession.Waiting? = nil) {
+    func open(_ alias: String, _ arguments: [String], keeper: SessionKeeper?, task: TerminalSession.RemoteTask? = nil, agent: PrivateAgent?, home: String, at place: TerminalPlace, waiting: TerminalSession.Waiting? = nil) {
         let session = prepare(alias, isLocal: false, at: place, waiting: waiting)
         session.keeper = keeper
+        session.task = task
         session.agent = agent
         var environment = Self.withTerminal(ShellRunner.baseEnvironment(home: home))
         environment["LANG"] = ProcessInfo.processInfo.environment["LANG"] ?? environment["LANG"]

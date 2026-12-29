@@ -115,7 +115,7 @@ private struct SessionName: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(session.alias).fontWeight(.medium)
-            let detail = session.title.isEmpty ? session.place : session.title
+            let detail = session.task?.title ?? (session.title.isEmpty ? session.place : session.title)
             if !detail.isEmpty { Text(detail).foregroundStyle(.secondary).truncationMode(.middle) }
         }
         .lineLimit(1)

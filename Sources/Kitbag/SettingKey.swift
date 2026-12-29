@@ -53,6 +53,8 @@ enum SettingKey {
     static let startingTunnels = "startingTunnels"
     /// Whether any is turned on now, which keeps the app in the menu bar.
     static let hasTunnels = "hasTunnels"
+    /// Hosts on the Overview page.
+    static let watchedServers = "watchedServers"
     static let vaultSync = "vaultSync"
     static let vaultHours = "vaultHours"
     /// Public keys the vault gave to ssh-agent.

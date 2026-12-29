@@ -13,20 +13,7 @@ struct HostForward: Hashable, Codable, Identifiable {
 /// Keeps tunnels open: one connection for each host, with the ports the user turned on.
 @Observable
 final class TunnelsModel {
-    enum State: Equatable {
-        case connecting
-        case open
-        /// It was lost and is tried again by itself.
-        case waiting(String)
-        case needsSignIn(CloudflareSignIn)
-        /// A key that asks before each use, by name.
-        case needsApproval(String)
-        case needsVault
-        case failed(String)
-
-        /// Only the user can go on.
-        var needsUser: Bool { switch self { case .connecting, .open, .waiting: false; default: true } }
-    }
+    typealias State = ServerLink
 
     /// Why a port isn't open although its connection is.
     struct Problem: Equatable {
@@ -34,9 +21,6 @@ final class TunnelsModel {
         /// One that is free.
         var otherPort: Int?
     }
-
-    /// What `connect` throws when it takes the user to go on.
-    struct Pause: Error { let state: State }
 
     enum Tab { case forwards, ports, cloudflare }
     var tab = Tab.forwards
@@ -65,9 +49,9 @@ final class TunnelsModel {
 
     @ObservationIgnored private let defaults: UserDefaults
     /// Connects to a host. The flag says whether the user is there to answer.
-    @ObservationIgnored var connect: (String, Bool, @escaping @Sendable (String) -> Void) async throws -> ForwardConnection = { _, _, _ in throw CancellationError() }
+    @ObservationIgnored var connect: (String, Bool, @escaping @Sendable (String) -> Void) async throws -> ServerConnection = { _, _, _ in throw CancellationError() }
     @ObservationIgnored var listPorts: (String) async throws -> [ListeningPort] = { _ in [] }
-    @ObservationIgnored private var connections: [String: ForwardConnection] = [:]
+    @ObservationIgnored private var connections: [String: ServerConnection] = [:]
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     /// Pauses before a new try, which a change of the network ends.
     @ObservationIgnored private var naps: [String: Task<Void, Never>] = [:]
@@ -225,8 +209,8 @@ final class TunnelsModel {
                 states[alias] = .waiting(reason.message)
             } catch {
                 if Task.isCancelled { return }
-                if let pause = error as? Pause { return stop(alias, pause.state) }
-                let failure = error as? ForwardFailure
+                if let pause = error as? ServerLink.Pause { return stop(alias, pause.state) }
+                let failure = error as? ServerFailure
                 guard failure?.isTemporary == true, wasOpen else { return stop(alias, .failed(failure?.message ?? error.localizedDescription)) }
                 states[alias] = .waiting(failure!.message)
             }

@@ -12,6 +12,8 @@ It is free and open source, and needs no account. What you make with it stays in
 | --- | --- |
 | ![A terminal tab split into three panes](docs/images/terminal.png) | ![This Mac and a server side by side](docs/images/files.png) |
 | **Terminal** with tabs, split panes and a window over any app | **Files** on servers, in S3 buckets and in cloud drives, next to your Mac |
+| ![Three servers with their processor, memory and disk use](docs/images/overview.png) | ![The containers of a server, by project](docs/images/containers.png) |
+| **Overview** of your servers at a glance | **Containers** on a server, with logs and a shell |
 | ![A sheet with answers next to each line](docs/images/calculator.png) | ![Rings that show what fills a folder](docs/images/disk-usage.png) |
 | **Calculator** that you type in like notes | **Disk usage** as rings and as a list |
 
@@ -24,6 +26,10 @@ It is free and open source, and needs no account. What you make with it stays in
 - **Connection test.** It checks each hop, so you see whether the jump host, the host key or the login is the problem.
 - **Tunnels.** Open a port of a server on this Mac, such as a database that only the server can reach, or bring one of your ports to the server. Tunnels come back after sleep and network changes.
 - **Open ports.** See which programs wait for connections on this Mac or a server, and open one of a server's ports here with a click.
+- **Overview.** See how busy your servers are, how full their disks are and which services failed. Nothing has to be installed on them.
+- **Containers.** List a server's Docker or Podman containers, follow their logs, open a shell, and start, stop or restart them.
+- **One command, several hosts.** Check it on one host first, then run it on all. Hosts with the same answer are shown together.
+- **Tailscale.** Pick computers from your network's list, and they become ordinary hosts.
 - **Google Cloud machines.** Pick one from the list of your installed `gcloud`, and it becomes an ordinary host, also through Google's tunnel.
 - **Also:** known hosts, key files, a history for each host, a list of Cloudflare tunnels, and a Doctor that finds common config mistakes.
 

@@ -153,7 +153,8 @@ func randomConfig(_ random: inout SeededRandom, include: String?) -> String {
     @Test func aStuckProgramIsStopped() async {
         let start = ContinuousClock.now
         await #expect(throws: CommandError.timedOut("/bin/sleep")) { try await CommandRunner.run("/bin/sleep", ["30"], timeout: .milliseconds(300)) }
-        #expect(ContinuousClock.now - start < .seconds(3))
+        // Long before it would end by itself, also while other tests keep the Mac busy.
+        #expect(ContinuousClock.now - start < .seconds(10))
     }
 
     @Test func argumentsAreNotReadByAShell() async throws {

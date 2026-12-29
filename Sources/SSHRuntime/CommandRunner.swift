@@ -6,6 +6,8 @@ public struct CommandResult: Sendable {
     public let errorOutput: String
     /// The output of a program that doesn't write text.
     public var data = Data()
+    /// There was more output than the limit.
+    public var isCut = false
 }
 
 public enum CommandError: Error, Equatable {
@@ -16,14 +18,15 @@ public enum CommandError: Error, Equatable {
 public enum CommandRunner {
     /// `keepsOutput: false` throws the program's output away unread, for programs that may print secrets.
     /// `isText: false` puts the output in `data`. `errors` gets the error output while the program runs, and only its end is kept.
+    /// `limit` is how many bytes of each output are kept; the rest is read and thrown away.
     /// `input` reaches the program through a pipe, never through a file. `environment` adds to the app's own.
-    public static func run(_ path: String, _ arguments: [String], timeout: Duration = .seconds(10), keepsOutput: Bool = true, isText: Bool = true, input: Data? = nil, environment: [String: String] = [:], stopsWhenCanceled: Bool = false, errors: (@Sendable (Data) -> Void)? = nil) async throws -> CommandResult {
+    public static func run(_ path: String, _ arguments: [String], timeout: Duration = .seconds(10), keepsOutput: Bool = true, isText: Bool = true, input: Data? = nil, environment: [String: String] = [:], stopsWhenCanceled: Bool = false, limit: Int? = nil, errors: (@Sendable (Data) -> Void)? = nil) async throws -> CommandResult {
         let stopper = Stopper()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 // A thread of its own, because it waits for the whole run and the shared ones are few.
                 Thread.detachNewThread {
-                    continuation.resume(with: Result { try runBlocking(path, arguments, timeout, keepsOutput, isText, input, environment, stopper, errors) })
+                    continuation.resume(with: Result { try runBlocking(path, arguments, timeout, keepsOutput, isText, input, environment, stopper, limit, errors) })
                 }
             }
         } onCancel: { if stopsWhenCanceled { stopper.stop() } }
@@ -48,7 +51,7 @@ public enum CommandRunner {
         }
     }
 
-    private static func runBlocking(_ path: String, _ arguments: [String], _ timeout: Duration, _ keepsOutput: Bool, _ isText: Bool, _ input: Data?, _ environment: [String: String], _ stopper: Stopper, _ listener: (@Sendable (Data) -> Void)?) throws -> CommandResult {
+    private static func runBlocking(_ path: String, _ arguments: [String], _ timeout: Duration, _ keepsOutput: Bool, _ isText: Bool, _ input: Data?, _ environment: [String: String], _ stopper: Stopper, _ limit: Int?, _ listener: (@Sendable (Data) -> Void)?) throws -> CommandResult {
         let process = Process(), output = Pipe(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -82,6 +85,8 @@ public enum CommandRunner {
                         listener(part)
                         box.data = (box.data + part).suffix(16384)
                     }
+                } else if let limit {
+                    while case let part = handle.availableData, !part.isEmpty { if box.data.count <= limit { box.data += part.prefix(limit + 1 - box.data.count) } }
                 } else { box.data = handle.readDataToEndOfFile() }
                 group.leave()
             }
@@ -93,7 +98,8 @@ public enum CommandRunner {
         }
         // A program it started may still hold the pipe open; don't wait for that one.
         _ = group.wait(timeout: .now() + 2)
-        return CommandResult(status: process.terminationStatus, output: isText ? String(decoding: out.data, as: UTF8.self) : "",
-                             errorOutput: String(decoding: err.data, as: UTF8.self), data: isText ? Data() : out.data)
+        let isCut = limit.map { max(out.data.count, err.data.count) > $0 } ?? false, outData = limit.map { out.data.prefix($0) } ?? out.data, errData = limit.map { err.data.prefix($0) } ?? err.data
+        return CommandResult(status: process.terminationStatus, output: isText ? String(decoding: outData, as: UTF8.self) : "",
+                             errorOutput: String(decoding: errData, as: UTF8.self), data: isText ? Data() : outData, isCut: isCut)
     }
 }

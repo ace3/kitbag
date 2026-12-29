@@ -48,13 +48,13 @@ import Testing
     }
 
     @Test func reasons() {
-        #expect(ForwardFailure("web: Permission denied (publickey).\n").isTemporary == false)
-        #expect(ForwardFailure("ssh: connect to host 10.0.0.1 port 22: No route to host\r\n") == .init(message: "Can’t connect to host 10.0.0.1 port 22: No route to host", isTemporary: true))
-        #expect(ForwardFailure("No ED25519 host key is known for web and you have requested strict checking.\nHost key verification failed.\n").message.contains("known_hosts yet"))
-        #expect(ForwardFailure("").isTemporary)
-        #expect(ForwardConnection.trouble("channel 2: open failed: connect failed: Connection refused") == "The server couldn’t get there: Connection refused")
-        #expect(ForwardConnection.trouble("channel 2: open failed: administratively prohibited: open failed")?.contains("doesn’t allow") == true)
-        #expect(ForwardConnection.trouble("Timeout, server web not responding.") == nil)
+        #expect(ServerFailure("web: Permission denied (publickey).\n").isTemporary == false)
+        #expect(ServerFailure("ssh: connect to host 10.0.0.1 port 22: No route to host\r\n") == .init(message: "Can’t connect to host 10.0.0.1 port 22: No route to host", isTemporary: true))
+        #expect(ServerFailure("No ED25519 host key is known for web and you have requested strict checking.\nHost key verification failed.\n").message.contains("known_hosts yet"))
+        #expect(ServerFailure("").isTemporary)
+        #expect(ServerConnection.trouble("channel 2: open failed: connect failed: Connection refused") == "The server couldn’t get there: Connection refused")
+        #expect(ServerConnection.trouble("channel 2: open failed: administratively prohibited: open failed")?.contains("doesn’t allow") == true)
+        #expect(ServerConnection.trouble("Timeout, server web not responding.") == nil)
     }
 }
 
@@ -144,15 +144,21 @@ import Testing
 }
 
 /// A server on this Mac, a config that names it, and a key it knows.
-private final class ForwardServer: @unchecked Sendable {
+final class ForwardServer: @unchecked Sendable {
     let path = NSTemporaryDirectory() + "kitbag-forward-\(UUID().uuidString.prefix(8))", port = Int.random(in: 30_000..<45_000)
     var config: String { path + "/config" }
     private let process = Process()
 
-    init(allows: String = "yes") async throws {
+    /// `programs` are found there before the usual ones.
+    init(allows: String = "yes", programs: [String: String] = [:]) async throws {
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         for name in ["host", "key"] { #expect(try await CommandRunner.run("/usr/bin/ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", "\(path)/\(name)"]).status == 0) }
-        try write("sshd.conf", "ListenAddress 127.0.0.1\nPort \(port)\nHostKey \(path)/host\nAuthorizedKeysFile \(path)/key.pub\nPidFile none\nUsePAM no\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAllowTcpForwarding \(allows)\nPerSourcePenalties no\n")
+        try write("sshd.conf", "ListenAddress 127.0.0.1\nPort \(port)\nHostKey \(path)/host\nAuthorizedKeysFile \(path)/key.pub\nPidFile none\nUsePAM no\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAllowTcpForwarding \(allows)\nPerSourcePenalties no\nSetEnv PATH=\(path)/bin:/usr/bin:/bin\n")
+        try FileManager.default.createDirectory(atPath: path + "/bin", withIntermediateDirectories: false)
+        for (name, text) in programs {
+            try write("bin/\(name)", text)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: "\(path)/bin/\(name)")
+        }
         try write("known", "[127.0.0.1]:\(port) " + String(contentsOfFile: path + "/host.pub", encoding: .utf8))
         try write("config", "Host web\n  HostName 127.0.0.1\n  Port \(port)\n  IdentityFile \(path)/key\n  IdentitiesOnly yes\n  UserKnownHostsFile \(path)/known\n  ProxyCommand /usr/bin/nc %h %p\n  LocalForward \(port + 1) localhost:1\n")
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/sshd")
@@ -187,7 +193,7 @@ private final class Heard: @unchecked Sendable {
 @Suite struct ForwardConnections {
     @Test func openingAndClosingPorts() async throws {
         let server = try await ForwardServer(), heard = Heard(), port = server.port
-        let connection = try await ForwardConnection.open(try await server.target()) { heard.add($0) }
+        let connection = try await ServerConnection.open(try await server.target()) { heard.add($0) }
         // The one from the config isn't opened unasked.
         #expect(await greeting(port + 1) == nil && heard.all.isEmpty)
 
@@ -218,15 +224,15 @@ private final class Heard: @unchecked Sendable {
     }
 
     @Test func aPortInUseIsRefused() async throws {
-        let server = try await ForwardServer(), connection = try await ForwardConnection.open(try await server.target())
-        await #expect(throws: ForwardFailure.self) { try await connection.add(PortForward(.local, port: server.port, host: "127.0.0.1", hostPort: 1)!) }
-        await #expect(throws: ForwardFailure(message: "macOS only gives ports below 1024 to administrators.", isTemporary: false)) { try await connection.add(PortForward(.local, port: 81, host: "127.0.0.1", hostPort: 1)!) }
-        await #expect(throws: ForwardFailure.self) { try await connection.add(PortForward(.remote, port: server.port, host: "127.0.0.1", hostPort: 1)!) }
+        let server = try await ForwardServer(), connection = try await ServerConnection.open(try await server.target())
+        await #expect(throws: ServerFailure.self) { try await connection.add(PortForward(.local, port: server.port, host: "127.0.0.1", hostPort: 1)!) }
+        await #expect(throws: ServerFailure(message: "macOS only gives ports below 1024 to administrators.", isTemporary: false)) { try await connection.add(PortForward(.local, port: 81, host: "127.0.0.1", hostPort: 1)!) }
+        await #expect(throws: ServerFailure.self) { try await connection.add(PortForward(.remote, port: server.port, host: "127.0.0.1", hostPort: 1)!) }
         await connection.close()
     }
 
     @Test func aLostConnectionIsNoticed() async throws {
-        let server = try await ForwardServer(), connection = try await ForwardConnection.open(try await server.target())
+        let server = try await ForwardServer(), connection = try await ServerConnection.open(try await server.target())
         async let end = connection.waitUntilEnded()
         // The way to the server breaks.
         #expect(try await CommandRunner.run("/usr/bin/pkill", ["-P", "\(connection.processID)", "nc"]).status == 0)
@@ -237,16 +243,16 @@ private final class Heard: @unchecked Sendable {
     @Test func whatStopsItFromOpening() async throws {
         let server = try await ForwardServer()
         try server.write("known", "")
-        await #expect(throws: ForwardFailure(message: "This server’s key isn’t in known_hosts yet. Connect once in the terminal and check it.", isTemporary: false)) { try await ForwardConnection.open(try await server.target()) }
+        await #expect(throws: ServerFailure(message: "This server’s key isn’t in known_hosts yet. Connect once in the terminal and check it.", isTemporary: false)) { try await ServerConnection.open(try await server.target()) }
         try server.write("config", "Host web\n  HostName 127.0.0.1\n  Port 1\n")
         do {
-            _ = try await ForwardConnection.open(try await server.target())
+            _ = try await ServerConnection.open(try await server.target())
             Issue.record("opened")
-        } catch let error as ForwardFailure { #expect(error.isTemporary && error.message.contains("Connection refused")) }
+        } catch let error as ServerFailure { #expect(error.isTemporary && error.message.contains("Connection refused")) }
     }
 
     @Test func aServerThatForbidsIt() async throws {
-        let server = try await ForwardServer(allows: "no"), heard = Heard(), connection = try await ForwardConnection.open(try await server.target()) { heard.add($0) }
+        let server = try await ForwardServer(allows: "no"), heard = Heard(), connection = try await ServerConnection.open(try await server.target()) { heard.add($0) }
         try await connection.add(PortForward(.local, port: server.port + 2, host: "127.0.0.1", hostPort: server.port)!)
         #expect(await greeting(server.port + 2) == nil)
         for _ in 0..<20 where heard.all.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
@@ -258,7 +264,7 @@ private final class Heard: @unchecked Sendable {
         let server = try await ForwardServer(), ports = try await ListeningPorts.on(try await server.target())
         #expect(ports.contains { $0.port == server.port })
         try server.write("known", "")
-        await #expect(throws: ForwardFailure.self) { try await ListeningPorts.on(try await server.target()) }
+        await #expect(throws: ServerFailure.self) { try await ListeningPorts.on(try await server.target()) }
     }
 
     @Test func whereCloudflareAsks() async throws {

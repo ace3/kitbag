@@ -40,13 +40,14 @@ public struct SessionKeeper: Equatable, Sendable {
 
 /// What the app's own terminal runs.
 public enum TerminalCommand {
-    /// `agent` is the socket of a private ssh-agent, for keys that ask before each use. Nothing else may borrow such a
+    /// `command` runs there instead of a shell. `agent` is the socket of a private ssh-agent, for keys that ask before each use. Nothing else may borrow such a
     /// key then: not the server through agent forwarding, and no other program through a shared connection.
-    public static func arguments(for alias: String, configPath: String?, keeper: SessionKeeper?, agent: String?) -> [String] {
+    public static func arguments(for alias: String, configPath: String?, keeper: SessionKeeper?, command: String? = nil, agent: String?) -> [String] {
+        let command = command ?? keeper?.command
         var options: [String] = []
         if agent != nil { options += ["ForwardAgent=no", "ControlMaster=no", "ControlPath=none"] }
         // ssh refuses a command of its own next to one from the config.
-        if keeper != nil { options += ["RemoteCommand=none", "RequestTTY=force"] }
-        return LoginShell.arguments(["/usr/bin/ssh"] + (configPath.map { ["-F", $0] } ?? []) + options.flatMap { ["-o", $0] } + ["--", alias] + (keeper.map { [$0.command] } ?? []), agent: agent)
+        if command != nil { options += ["RemoteCommand=none", "RequestTTY=force"] }
+        return LoginShell.arguments(["/usr/bin/ssh"] + (configPath.map { ["-F", $0] } ?? []) + options.flatMap { ["-o", $0] } + ["--", alias] + (command.map { [$0] } ?? []), agent: agent)
     }
 }

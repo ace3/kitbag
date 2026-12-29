@@ -244,7 +244,7 @@ The **Snippets** page (⌥⌘S) keeps commands and code in a folder you choose. 
 
 **They aren't encrypted.** Passwords and tokens belong on the [Secrets](#keep-secrets-in-the-vault) page.
 
-![A snippet with two parts](images/snippets.png)
+![A snippet with two parts and the abbreviation flog;](images/snippets.png)
 
 - **Changes are saved as you type.** If another app changes the same file meanwhile, both versions are kept, yours with a number after its name.
 - **Parts:** a snippet can have several blocks of code, each with a title, a note and a language. Choose **Add Part** in the **…** menu.

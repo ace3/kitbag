@@ -149,7 +149,7 @@ private struct SnippetRow: View {
                 HStack(spacing: 6) {
                     Text(snippet.title)
                     Spacer(minLength: 0)
-                    if !snippet.abbreviation.isEmpty { Text(snippet.abbreviation).font(.caption.monospaced()).foregroundStyle(.secondary).layoutPriority(1).accessibilityLabel("Abbreviation \(snippet.abbreviation)") }
+                    if !snippet.typedName.isEmpty, snippet.typedName != snippet.title { Text(snippet.typedName).font(.caption.monospaced()).foregroundStyle(.secondary).layoutPriority(1).accessibilityLabel("Abbreviation \(snippet.abbreviation)") }
                 }
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
@@ -227,7 +227,7 @@ private struct SnippetDetail: View {
                         .font(.callout)
                         HStack(spacing: 6) {
                             Image(systemName: "character.cursor.ibeam").foregroundStyle(.secondary).accessibilityHidden(true)
-                            EditField(value: draft.snippet.abbreviation, placeholder: "Abbreviation that types it, such as gssh;", label: "Abbreviation", alignment: .left) {
+                            EditField(value: draft.snippet.abbreviation, placeholder: draft.snippet.typedName.isEmpty ? "Abbreviation that types it, such as gssh;" : "\(draft.snippet.typedName) from the title", label: "Abbreviation", alignment: .left) {
                                 guard let new = Abbreviations.cleaned($0) else {
                                     model.notice = Notice(title: "This Can’t Be an Abbreviation", message: "Use \(Abbreviations.lengths.lowerBound) to \(Abbreviations.lengths.upperBound) characters, without spaces.")
                                     return false
@@ -239,7 +239,7 @@ private struct SnippetDetail: View {
                         .font(.callout)
                         .help("Type this in a terminal to get the code. For other apps, turn it on in Settings.")
                         if let other = Abbreviations.conflict(of: draft.snippet, among: snippets.snippets) {
-                            Label("Typing this brings up “\(other.title)”, which has the abbreviation \(other.abbreviation).", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                            Label("Typing this brings up “\(other.title)”, which has the abbreviation \(other.typedName).", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                         }
                     }
                     ForEach($draft.snippet.parts) { $part in

@@ -122,6 +122,16 @@ It runs the same `ssh` with the same config, so routes, keys and questions such 
 
 **Keep a session with tmux or screen.** In the host's settings, set **Keep the session in** to `tmux` or `screen` and give the session a name. Connecting then joins that session, or starts it. If the connection drops, click **Reconnect** and go on where you were. The program has to be installed on the server. This is a setting of Kitbag, not part of your SSH config.
 
+**Notifications.** Some programs tell the terminal when they are done or need an answer. Kitbag shows that as a notification while you look at something else, and puts an orange dot on the tab. Click the notification to go there. macOS asks once whether Kitbag may show them. To tell yourself when a long command is done, add a line like this one to it:
+
+```bash
+make; printf '\e]9;The build is done\a'
+```
+
+The first line of a notification is always the host's name, because a server decides what the rest says. After five in a minute from one terminal, only the dot is left. Turn them off for this Mac or for servers under **Settings › Terminal**.
+
+tmux drops notifications. To get them from there, put `set -g allow-passthrough on` in its settings. The program must also know that it runs in tmux and wrap its message for it.
+
 **Keys that ask before each use** work here, after Touch ID. For such a connection, agent forwarding and shared connections are off, so nothing else can use the key.
 
 **What a server can do.** Programs there can put text on your clipboard, which tmux uses to copy. You can turn that off in the settings. They can never read your clipboard, and only web links open with a ⌘-click.

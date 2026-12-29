@@ -4,7 +4,6 @@ import SSHRuntime
 @preconcurrency import LocalAuthentication
 import SSHVault
 import SwiftUI
-import UserNotifications
 
 /// Agent access of this Mac: the switch, the questions to the user, and the log.
 @Observable
@@ -200,38 +199,5 @@ extension AgentsModel: nonisolated AgentHost {
         }
         do { try log.add(entry) } catch { problem = "The log can’t be written: \(error.localizedDescription)" }
         refreshLog()
-    }
-}
-
-/// Notifications, which only an app bundle can have.
-enum Reminders {
-    private final class Delegate: NSObject, UNUserNotificationCenterDelegate {
-        nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-            await MainActor.run {
-                KitbagApp.model.openWindow()
-                KitbagApp.model.page = .vault
-            }
-        }
-
-        nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
-    }
-
-    private static let delegate = Delegate()
-    private static let center: UNUserNotificationCenter? = {
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return nil }
-        let center = UNUserNotificationCenter.current()
-        center.delegate = delegate
-        return center
-    }()
-
-    /// Early, because a click on one can be what starts the app.
-    static func prepare() { _ = center }
-
-    static func ask() { Task { _ = try? await center?.requestAuthorization(options: [.alert]) } }
-
-    static func show(title: String, text: String) {
-        let content = UNMutableNotificationContent()
-        (content.title, content.body) = (title, text)
-        center?.add(UNNotificationRequest(identifier: "locked", content: content, trigger: nil))
     }
 }

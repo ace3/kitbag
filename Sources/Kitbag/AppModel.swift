@@ -858,6 +858,14 @@ final class AppModel {
         }
     }
 
+    /// Brings a terminal to the front, such as after a click on its notification.
+    func showTerminal(_ id: UUID) {
+        guard let session = terminals.sessions.first(where: { $0.id == id }), let group = terminals.group(of: session) else { return openWindow() }
+        group.select(session)
+        if !group.isQuick { openWindow() }
+        showTerminals(group)
+    }
+
     private func showTerminals(_ group: TerminalGroup) { if group.isQuick { quickTerminal.show() } else { page = .terminal } }
 
     /// Shows a terminal, wherever it is.

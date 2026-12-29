@@ -60,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.leaveDockIfClosed() }
         }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { KitbagApp.model.terminals.noticeSeen() }
+        }
         #if DEBUG
         WindowSnapshot.runIfAsked(KitbagApp.model)
         #endif

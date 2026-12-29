@@ -74,18 +74,19 @@ private struct TabButton: View {
 
     var body: some View {
         if let session = group.session(tab.focusedID) {
-            let count = tab.panes.ids.count, isRunning = group.sessions(in: tab).contains { $0.phase == .running }
+            let count = tab.panes.ids.count, hasNotice = group.sessions(in: tab).contains(where: \.hasNotice), isRunning = group.sessions(in: tab).contains { $0.phase == .running }
             HStack(spacing: 6) {
                 Button { group.selectedTabID = tab.id } label: {
                     HStack(spacing: 6) {
                         Circle().fill(isRunning ? Color.green : Color.secondary).frame(width: 7, height: 7)
                         SessionName(session: session).frame(maxWidth: 220).fixedSize()
+                        if hasNotice { NoticeDot() }
                         if count > 1 { Text("\(count)").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 5).background(.quaternary, in: Capsule()).help("\(count) panes") }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(session.alias), \(isRunning ? "open" : "ended")\(count > 1 ? ", \(count) panes" : "")")
+                .accessibilityLabel("\(session.alias), \(isRunning ? "open" : "ended")\(count > 1 ? ", \(count) panes" : "")\(hasNotice ? ", new notification" : "")")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 Button("Close \(session.alias)", systemImage: "xmark") { terminals.close(tab, in: group) }
                     .labelStyle(.iconOnly)
@@ -101,6 +102,11 @@ private struct TabButton: View {
             .background(isSelected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
     }
+}
+
+/// A program there sent a notification.
+private struct NoticeDot: View {
+    var body: some View { Circle().fill(.orange).frame(width: 7, height: 7).help("A program here sent a notification").accessibilityLabel("New notification") }
 }
 
 private struct SessionName: View {
@@ -172,6 +178,7 @@ private struct Pane: View {
                 HStack(spacing: 6) {
                     Circle().fill(session.phase == .running ? Color.green : Color.secondary).frame(width: 6, height: 6)
                     SessionName(session: session)
+                    if session.hasNotice { NoticeDot() }
                     Spacer(minLength: 4)
                     Button("Close pane \(session.alias)", systemImage: "xmark") { model.terminals.close(session) }
                         .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small).foregroundStyle(.secondary)
@@ -186,7 +193,7 @@ private struct Pane: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(isFocused ? .isSelected : [])
             }
-            TerminalArea(screen: session.screen, takesFocus: { tab.focusedID == session.id }, onFocus: { if tab.focusedID != session.id { tab.focusedID = session.id } })
+            TerminalArea(screen: session.screen, takesFocus: { tab.focusedID == session.id }, onFocus: { if tab.focusedID != session.id { tab.focusedID = session.id } }, onShow: { model.terminals.noticeSeen() })
                 .id(session.screenID)
                 .padding(isAlone ? 8 : 6)
                 .overlay { if !isFocused { Color(nsColor: .textBackgroundColor).opacity(0.35).allowsHitTesting(false) } }
@@ -252,18 +259,20 @@ private struct TerminalArea: NSViewRepresentable {
     /// Asked when it appears: of several panes only one can take the keys.
     let takesFocus: () -> Bool
     let onFocus: () -> Void
+    let onShow: () -> Void
 
-    func makeNSView(context: Context) -> Holder { Holder(screen, takesFocus, onFocus) }
+    func makeNSView(context: Context) -> Holder { Holder(screen, takesFocus, onFocus, onShow) }
     func updateNSView(_ holder: Holder, context: Context) {}
 
     final class Holder: NSView {
         private let screen: TerminalScreen
         private let takesFocus: () -> Bool
         private let onFocus: () -> Void
+        private let onShow: () -> Void
         private var focus: NSKeyValueObservation?
 
-        init(_ screen: TerminalScreen, _ takesFocus: @escaping () -> Bool, _ onFocus: @escaping () -> Void) {
-            (self.screen, self.takesFocus, self.onFocus) = (screen, takesFocus, onFocus)
+        init(_ screen: TerminalScreen, _ takesFocus: @escaping () -> Bool, _ onFocus: @escaping () -> Void, _ onShow: @escaping () -> Void) {
+            (self.screen, self.takesFocus, self.onFocus, self.onShow) = (screen, takesFocus, onFocus, onShow)
             super.init(frame: .zero)
             addSubview(screen.view)
         }
@@ -287,7 +296,10 @@ private struct TerminalArea: NSViewRepresentable {
             }
             guard window != nil else { return }
             screen.applyColors(effectiveAppearance)
-            Task { if takesFocus() { screen.focus() } }
+            Task {
+                if takesFocus() { screen.focus() }
+                onShow()
+            }
         }
 
         override func viewDidChangeEffectiveAppearance() {

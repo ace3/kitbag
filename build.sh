@@ -5,7 +5,7 @@
 #   ./build.sh --open     build, then open the app
 #   ./build.sh --install  build, then copy it to ~/Applications
 #   ./build.sh --package  build for Apple silicon and Intel, and zip it for a release
-# Signs with the certificate "Kitbag" if this Mac has its key, so that macOS knows the next version as the same
+# Signs with Kitbag's own certificate if this Mac has its key, so that macOS knows the next version as the same
 # app and keeps its permissions. Without it the app is signed ad hoc, which is fine for your own use.
 # SIGN_IDENTITY names another certificate, or "-" for ad hoc.
 set -euo pipefail
@@ -14,11 +14,13 @@ cd "${0:A:h}"
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
 programs=(Kitbag kitbag-mcp kitbag-browser)
-# A certificate of our own counts as "not trusted", so -v would leave it out.
-identity=${SIGN_IDENTITY:-$(security find-identity -p codesigning | sed -nE 's/^ *[0-9]+\) ([0-9A-F]{40}) "Kitbag".*/\1/p' | head -1)}
-identity=${identity:--}
+# By its fingerprint, because to macOS another one with the same name is another app.
+certificate=88FE392DDCAD44E7A515B837AC58963533771470
+identity=${SIGN_IDENTITY:--}
+# It counts as "not trusted", so -v would leave it out.
+[[ -z ${SIGN_IDENTITY:-} && $(security find-identity -p codesigning) == *$certificate* ]] && identity=$certificate
 if [[ " $* " == *" --package "* && $identity == - && ${SIGN_IDENTITY:-} != - ]]; then
-  echo "A release needs the certificate \"Kitbag\", or everybody has to allow the app again. SIGN_IDENTITY=- builds one without it." >&2
+  echo "A release needs the certificate of Kitbag, or everybody has to allow the app again. SIGN_IDENTITY=- builds one without it." >&2
   exit 1
 fi
 archs=($(uname -m))

@@ -30,6 +30,7 @@ struct PageView: View {
                         .help("New host (⌘N)")
                     Menu {
                         Button("New Host From Google Cloud…") { model.sheet = .googleCloud }
+                        Button("Add Hosts From Tailscale…") { model.sheet = .tailscale }
                         Divider()
                         GroupActions(model: model, group: model.currentSpace?.groupID)
                     } label: { Label("Group", systemImage: "ellipsis").labelStyle(.iconOnly) }
@@ -40,6 +41,7 @@ struct PageView: View {
                     RefreshButton(model: model)
                 case .keys: RefreshButton(model: model)
                 case .tunnels: TunnelButtons(model: model)
+                case .overview: OverviewButtons(model: model)
                 case .vault: VaultButtons(model: model)
                 case .secrets: SecretButtons(model: model)
                 case .logins: LoginButtons(model: model)
@@ -69,6 +71,7 @@ struct PageView: View {
                 case .secrets: SecretsPage(model: model)
                 case .agents: AgentsPage(model: model)
                 case .tunnels: TunnelsPage(model: model, tunnels: model.tunnels)
+                case .overview: OverviewPage(model: model, servers: model.servers)
                 case .doctor: DoctorPage(model: model)
                 case .terminal: TerminalPage(model: model)
                 case .logins: LoginsPage(model: model)

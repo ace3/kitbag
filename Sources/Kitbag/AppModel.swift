@@ -55,7 +55,7 @@ enum ThemeMode: String {
 
 /// The order gives the first ten their shortcuts, ⌘1 to ⌘0. The sidebar shows them by `PageGroup`.
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, connections, snippets, calculator, disk
+    case hosts, knownHosts, keys, vault, secrets, agents, tunnels, doctor, terminal, logins, files, connections, snippets, calculator, disk, overview
 
     var id: Self { self }
 
@@ -76,6 +76,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .snippets: "Snippets"
         case .calculator: "Calculator"
         case .disk: "Disk Usage"
+        case .overview: "Overview"
         }
     }
 
@@ -96,6 +97,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         case .snippets: "text.page"
         case .calculator: "plus.forwardslash.minus"
         case .disk: "chart.pie"
+        case .overview: "gauge.with.dots.needle.33percent"
         }
     }
 }
@@ -108,7 +110,7 @@ enum PageGroup: String, CaseIterable, Identifiable {
 
     var pages: [SidebarPage] {
         switch self {
-        case .servers: [.hosts, .terminal, .tunnels, .knownHosts, .doctor]
+        case .servers: [.hosts, .overview, .terminal, .tunnels, .knownHosts, .doctor]
         case .storage: [.files, .connections, .disk]
         case .security: [.vault, .logins, .secrets, .keys, .agents]
         case .tools: [.snippets, .calculator]
@@ -145,7 +147,7 @@ struct NamePrompt: Identifiable {
 }
 
 enum Sheet: String, Identifiable {
-    case newHost, googleCloud, review, backups
+    case newHost, googleCloud, tailscale, review, backups
     var id: Self { self }
 }
 
@@ -175,6 +177,8 @@ final class AppModel {
     var isSettingUpChrome = false
     let terminals = TerminalsModel()
     let tunnels: TunnelsModel
+    let servers: ServersModel
+    let runs = RunsModel()
     let files: FilesModel
     let snippets: SnippetsModel
     let expander: Expander
@@ -250,6 +254,7 @@ final class AppModel {
         browser = BrowserModel(vault: vault, home: home, defaults: defaults)
         files = FilesModel(home: home)
         tunnels = TunnelsModel(defaults: defaults)
+        servers = ServersModel(defaults: defaults)
         snippets = SnippetsModel(home: home, defaults: defaults)
         expander = Expander(defaults: defaults)
         calculator = CalculatorModel(home: home, defaults: defaults)
@@ -282,11 +287,17 @@ final class AppModel {
         }
         files.findDrives = { [weak self] in try await self?.rclone?.drives() ?? [] }
         vault.onLock.append { [weak self] in self?.files.closeBuckets() }
-        vault.onUnlock = { [weak self] in self?.tunnels.vaultOpened() }
+        vault.onUnlock = { [weak self] in self?.tunnels.vaultOpened(); self?.servers.vaultOpened() }
         tunnels.connect = { [weak self] alias, isUserThere, onTrouble in
             guard let self else { throw CancellationError() }
-            return try await openTunnel(to: alias, isUserThere: isUserThere, onTrouble: onTrouble)
+            return try await openConnection(to: alias, for: "the tunnels through “\(alias)”", isUserThere: isUserThere, onTrouble: onTrouble)
         }
+        servers.show = { [weak self] in self?.notice = $0 }
+        servers.connect = { [weak self] alias, isUserThere in
+            guard let self else { throw CancellationError() }
+            return try await openConnection(to: alias, for: "a look at “\(alias)”", isUserThere: isUserThere)
+        }
+        runs.prepare = { [weak self] in await self?.waysToRun(on: $0) ?? [:] }
         tunnels.listPorts = { [weak self] in try await self?.ports(of: $0) ?? [] }
         agents.savedHosts = { [weak self] in Set(self?.loaded?.config.aliases ?? []) }
         agents.findTarget = { [weak self] in
@@ -483,6 +494,21 @@ final class AppModel {
         guard edit("Add Host", { try $0.addHost(name, options: options, group: group) }) else { return false }
         host(named: name).map(show)
         return true
+    }
+
+    /// All of them as one change. A name that is taken gets a number.
+    func addHosts(_ hosts: [(name: String, options: [(String, String)])], group: String?) -> Bool {
+        var used = Set(inventory?.hosts.flatMap { [$0.alias] + $0.otherNames } ?? []), first: String?
+        let isDone = edit(hosts.count == 1 ? "Add Host" : "Add Hosts") { draft in
+            for host in hosts {
+                var name = host.name, number = 2
+                while !used.insert(name).inserted { name = "\(host.name)-\(number)"; number += 1 }
+                first = first ?? name
+                try draft.addHost(name, options: host.options, group: group)
+            }
+        }
+        if isDone { first.flatMap(host(named:)).map(show) }
+        return isDone
     }
 
     func duplicate(_ host: HostEntry) {
@@ -732,6 +758,17 @@ final class AppModel {
         return sections
     }
 
+    /// Every host that ssh knows and that is turned on, by group.
+    func hostSections(matching query: String) -> [(id: String, title: String, hosts: [String])] {
+        let query = query.trimmingCharacters(in: .whitespaces), found = query.isEmpty ? nil : inventory.map { Set($0.search(query).map(\.id)) }
+        return spaces.flatMap { space in
+            sections(of: space).compactMap { section in
+                let hosts = section.rows.map(\.host).filter { !$0.isDisabled && found?.contains($0.id) != false }.map(\.alias)
+                return hosts.isEmpty ? nil : (section.id, section.title == space.name ? space.name : "\(space.name) › \(section.title)", hosts)
+            }
+        }
+    }
+
     func hostCount(in space: HostSpace) -> Int { sections(of: space).reduce(0) { $0 + $1.rows.count } }
 
     /// A path as people write it.
@@ -829,7 +866,8 @@ final class AppModel {
     }
 
     /// Finds where ssh would go, gets the keys that ask before each use approved for `purpose`, and lends them to `body`.
-    private func reach<T>(_ alias: String, for purpose: String, check: (RemoteTarget, [VaultItem]) async throws -> Void = { _, _ in }, _ body: (RemoteTarget, String?) async throws -> T) async throws -> T {
+    /// Those in `approved`, by name, were already.
+    private func reach<T>(_ alias: String, for purpose: String, approved: Set<String> = [], check: (RemoteTarget, [VaultItem]) async throws -> Void = { _, _ in }, _ body: (RemoteTarget, String?) async throws -> T) async throws -> T {
         if let message = whyNoConnection(to: alias) { throw FileError.failed(message) }
         do {
             let target = try await RemoteTarget.find(alias, configPath: isUserConfig ? nil : configPath, home: home)
@@ -837,7 +875,8 @@ final class AppModel {
             try await check(target, keys)
             var agent: PrivateAgent?
             if let key = keys.first(where: \.asksFirst) {
-                guard await UserCheck.isPresent("use the key “\(key.name)” for \(purpose)") else { throw FileError.failed("You didn’t allow the key “\(key.name)”.") }
+                let isAllowed = if approved.contains(key.name) { true } else { await UserCheck.isPresent("use the key “\(key.name)” for \(purpose)") }
+                guard isAllowed else { throw FileError.failed("You didn’t allow the key “\(key.name)”.") }
                 agent = try await PrivateAgent(with: keys, lifetime: .seconds(180))
             }
             let result: Result<T, Error>
@@ -847,45 +886,91 @@ final class AppModel {
         } catch let error as ConfigRejected { throw FileError.failed("ssh can’t use this host: \(error.message)") }
     }
 
-    // MARK: Tunnels
+    // MARK: Connections in the background
 
-    /// Never opens a browser or asks for a key by itself: the user may be elsewhere, long after they turned the tunnel on.
-    private func openTunnel(to alias: String, isUserThere: Bool, onTrouble: @escaping @Sendable (String) -> Void) async throws -> ForwardConnection {
+    /// Never opens a browser or asks for a key by itself: the user may be elsewhere, long after they asked for it.
+    private func openConnection(to alias: String, for purpose: String, isUserThere: Bool, onTrouble: @escaping @Sendable (String) -> Void = { _ in }) async throws -> ServerConnection {
         if vault.phase == .locked, let host = host(named: alias) {
             // Keys expire in the agent without a word.
             await vault.refresh()
-            if needsVault(host) { throw TunnelsModel.Pause(state: .needsVault) }
+            if needsVault(host) { throw ServerLink.Pause(state: .needsVault) }
         }
-        return try await reachForPorts(alias, for: "the tunnels through “\(alias)”", check: { target, keys in
+        return try await reachServer(alias, for: purpose, check: { target, keys in
             for place in target.cloudflare {
-                guard let access = CloudflareAccess(program: place.program) else { throw ForwardFailure(message: "\(place.program) isn’t there. Install it with: brew install cloudflared", isTemporary: false) }
+                guard let access = CloudflareAccess(program: place.program) else { throw ServerFailure(message: "\(place.program) isn’t there. Install it with: brew install cloudflared", isTemporary: false) }
                 switch await access.status(of: place.hostname) {
-                case .signInNeeded: throw TunnelsModel.Pause(state: .needsSignIn(place))
-                case .unreachable(let reason): throw ForwardFailure(message: reason, isTemporary: true)
+                case .signInNeeded: throw ServerLink.Pause(state: .needsSignIn(place))
+                case .unreachable(let reason): throw ServerFailure(message: reason, isTemporary: true)
                 case .signedIn, .notProtected, .missingProgram, .unknown: break
                 }
             }
-            if !isUserThere, let key = keys.first(where: \.asksFirst) { throw TunnelsModel.Pause(state: .needsApproval(key.name)) }
-        }) { try await ForwardConnection.open($0, agent: $1, onTrouble: onTrouble) }
+            if !isUserThere, let key = keys.first(where: \.asksFirst) { throw ServerLink.Pause(state: .needsApproval(key.name)) }
+        }) { try await ServerConnection.open($0, agent: $1, onTrouble: onTrouble) }
     }
 
-    private func reachForPorts<T>(_ alias: String, for purpose: String, check: (RemoteTarget, [VaultItem]) async throws -> Void = { _, _ in }, _ body: (RemoteTarget, String?) async throws -> T) async throws -> T {
-        do { return try await reach(alias, for: purpose, check: check, body) } catch let error as FileError { throw ForwardFailure(message: FileError.explain(error), isTemporary: false) }
+    private func reachServer<T>(_ alias: String, for purpose: String, approved: Set<String> = [], check: (RemoteTarget, [VaultItem]) async throws -> Void = { _, _ in }, _ body: (RemoteTarget, String?) async throws -> T) async throws -> T {
+        do { return try await reach(alias, for: purpose, approved: approved, check: check, body) } catch let error as FileError { throw ServerFailure(message: FileError.explain(error), isTemporary: false) }
     }
 
     private func ports(of alias: String) async throws -> [ListeningPort] {
-        try await reachForPorts(alias, for: "a look at the ports of “\(alias)”") { try await ListeningPorts.on($0, agent: $1) }
+        try await reachServer(alias, for: "a look at the ports of “\(alias)”") { try await ListeningPorts.on($0, agent: $1) }
     }
 
-    /// Opens the browser for the tunnels of a host.
-    func signIn(to place: CloudflareSignIn, tunnelsOf alias: String) {
+    /// Opens the browser, and goes on once Cloudflare has confirmed.
+    func signIn(to place: CloudflareSignIn, then goOn: @escaping () -> Void) {
         guard !isSigningIn, let access = CloudflareAccess(program: place.program) else { return }
         isSigningIn = true
         Task {
             let isDone = (try? await access.signIn(to: place.hostname)) == true
             isSigningIn = false
-            if isDone { tunnels.open(alias, byUser: true) } else { notice = Notice(title: "Not Signed In", message: "Cloudflare didn’t confirm a sign-in to \(place.hostname).") }
+            if isDone { goOn() } else { notice = Notice(title: "Not Signed In", message: "Cloudflare didn’t confirm a sign-in to \(place.hostname).") }
         }
+    }
+
+    // MARK: Overview
+
+    func showOverview(of alias: String) {
+        finishEditing()
+        guard canConnect(to: alias) else { return }
+        (servers.tab, servers.selected, page) = (.servers, alias, .overview)
+        servers.watch(alias)
+    }
+
+    /// How to run a command on each host. A key that asks before each use is approved once for all of them.
+    private func waysToRun(on aliases: [String]) async -> [String: Result<RunsModel.Way, Error>] {
+        await vault.refresh()
+        let configPath = isUserConfig ? nil : configPath
+        var targets: [String: RemoteTarget] = [:], ways: [String: Result<RunsModel.Way, Error>] = [:], users: [String: [String]] = [:]
+        for alias in aliases {
+            if let message = whyNoConnection(to: alias) { ways[alias] = .failure(ServerFailure(message: message, isTemporary: false)); continue }
+            if vault.phase == .locked, let host = host(named: alias), needsVault(host) { ways[alias] = .failure(ServerFailure(message: "Its key is in the vault. Unlock it first.", isTemporary: false)); continue }
+            do {
+                let target = try await RemoteTarget.find(alias, configPath: configPath, home: home)
+                targets[alias] = target
+                if let key = vault.keys(at: target.keyFiles).first(where: \.asksFirst) { users[key.name, default: []].append(alias) }
+            } catch { ways[alias] = .failure(ServerFailure(message: (error as? ConfigRejected)?.message ?? explain(error), isTemporary: false)) }
+            if Task.isCancelled { return ways }
+        }
+        var approved: Set<String> = []
+        for (key, hosts) in users.sorted(by: { $0.key < $1.key }) {
+            if await UserCheck.isPresent("use the key “\(key)” to run a command on \(hosts.count == 1 ? "“\(hosts[0])”" : "\(hosts.count) hosts")") { approved.insert(key) } else {
+                for host in hosts { ways[host] = .failure(ServerFailure(message: "You didn’t allow the key “\(key)”.", isTemporary: false)); targets[host] = nil }
+            }
+        }
+        for (alias, target) in targets {
+            ways[alias] = .success(.init(jump: target.hops.first) { [self, approved] command in
+                try await reachServer(alias, for: "a command on “\(alias)”", approved: approved, check: { target, _ in try await checkCloudflare(target) }) { target, agent in
+                    let words = target.arguments(running: command, agent: agent, keepsAlive: true)
+                    do { return try await CommandRunner.run(words[0], Array(words.dropFirst()), timeout: .seconds(3600), stopsWhenCanceled: true, limit: 200_000) } catch CommandError.timedOut { throw ServerFailure(message: "Not done after an hour, so Kitbag stopped waiting.", isTemporary: false) }
+                }
+            })
+        }
+        return ways
+    }
+
+    /// `cloudflared` would open the browser by itself.
+    private func checkCloudflare(_ target: RemoteTarget) async throws {
+        for place in target.cloudflare { if case .signInNeeded? = await CloudflareAccess(program: place.program)?.status(of: place.hostname) { throw ServerFailure(message: "Cloudflare wants you to sign in to \(place.hostname) first. Use Test in the host’s panel.", isTemporary: false) } }
     }
 
     func showPorts(of alias: String?) {
@@ -902,9 +987,9 @@ final class AppModel {
         if edit("Add Port Forward", host, { try $0.setOption(line.keyword, index: count, to: line.value, of: $1) }) { review() }
     }
 
-    /// Connects on the Terminal page, or in the window over every app.
+    /// Connects on the Terminal page, or in the window over every app. With `task`, only that runs there.
     /// `waiting` is offered there once the server is ready.
-    func openTerminal(_ alias: String, at place: TerminalPlace = .newTab(), waiting: TerminalSession.Waiting? = nil) {
+    func openTerminal(_ alias: String, at place: TerminalPlace = .newTab(), waiting: TerminalSession.Waiting? = nil, task: TerminalSession.RemoteTask? = nil) {
         let group = terminals.group(for: place)
         if !group.isQuick { finishEditing() }
         guard canConnect(to: alias) else {
@@ -929,8 +1014,8 @@ final class AppModel {
                     return
                 }
             }
-            let keeper = keeper(of: alias)
-            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, agent: agent?.socket), keeper: keeper, agent: agent, home: home, at: place, waiting: waiting)
+            let keeper = task == nil ? keeper(of: alias) : nil
+            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, command: task?.command, agent: agent?.socket), keeper: keeper, task: task, agent: agent, home: home, at: place, waiting: waiting)
             showTerminals(group)
         }
     }
@@ -961,7 +1046,7 @@ final class AppModel {
         showTerminals(group)
     }
 
-    func openAgain(_ session: TerminalSession) { session.isLocal ? openLocalTerminal(at: .again(session)) : openTerminal(session.alias, at: .again(session)) }
+    func openAgain(_ session: TerminalSession) { session.isLocal ? openLocalTerminal(at: .again(session)) : openTerminal(session.alias, at: .again(session), task: session.task) }
 
     /// Another tab for what the open one shows, or for this Mac.
     func openSameTerminal(in group: TerminalGroup? = nil) {

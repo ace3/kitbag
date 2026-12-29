@@ -1,13 +1,16 @@
 import Foundation
 
-/// Why a connection for tunnels didn't open, or ended.
-public struct ForwardFailure: Error, Equatable, LocalizedError {
+/// Why a connection to a server didn't open, or ended.
+public struct ServerFailure: Error, Equatable, LocalizedError {
     public let message: String
     /// Trying again later may help, without anybody changing something.
     public let isTemporary: Bool
     public var errorDescription: String? { message }
 
     public init(message: String, isTemporary: Bool) { (self.message, self.isTemporary) = (message, isTemporary) }
+
+    /// The part of what ssh said that matters.
+    public static func reason(_ text: String) -> String { ServerFailure(text).message }
 
     /// From what ssh said.
     init(_ text: String) {
@@ -21,11 +24,11 @@ public struct ForwardFailure: Error, Equatable, LocalizedError {
     }
 }
 
-/// One `ssh` in the background that keeps ports open. Ports are added and removed while it runs, without signing in again.
+/// One `ssh` in the background. Ports are opened and commands run through it, without signing in again.
 ///
 /// The forwards in the user's config stay out of it: ssh would open all of them or none. So it starts without any, and
 /// each one is then sent through a private control socket.
-public final class ForwardConnection: @unchecked Sendable {
+public final class ServerConnection: @unchecked Sendable {
     private let process = Process(), guardian = Process()
     private let folder: URL
     private let socket: String
@@ -37,14 +40,14 @@ public final class ForwardConnection: @unchecked Sendable {
     private var waiting: [CheckedContinuation<String, Never>] = []
 
     /// `onTrouble` gets a sentence when a program used a port and the server couldn't reach where it leads.
-    public static func open(_ target: RemoteTarget, agent: String? = nil, timeout: Duration = .seconds(45), onTrouble: @escaping @Sendable (String) -> Void = { _ in }) async throws -> ForwardConnection {
-        let connection = try ForwardConnection(target, agent: agent, onTrouble: onTrouble), start = ContinuousClock.now
+    public static func open(_ target: RemoteTarget, agent: String? = nil, timeout: Duration = .seconds(45), onTrouble: @escaping @Sendable (String) -> Void = { _ in }) async throws -> ServerConnection {
+        let connection = try ServerConnection(target, agent: agent, onTrouble: onTrouble), start = ContinuousClock.now
         // The socket appears once ssh is signed in.
         while !FileManager.default.fileExists(atPath: connection.socket) {
-            if let reason = connection.reason { throw ForwardFailure(reason) }
+            if let reason = connection.reason { throw ServerFailure(reason) }
             if Task.isCancelled || ContinuousClock.now - start > timeout {
                 await connection.close()
-                throw ForwardFailure(message: "The server didn’t answer in time.", isTemporary: true)
+                throw ServerFailure(message: "The server didn’t answer in time.", isTemporary: true)
             }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -132,8 +135,8 @@ public final class ForwardConnection: @unchecked Sendable {
     }
 
     /// Returns when the connection is gone, with the reason.
-    public func waitUntilEnded() async -> ForwardFailure {
-        ForwardFailure(await ended())
+    public func waitUntilEnded() async -> ServerFailure {
+        ServerFailure(await ended())
     }
 
     private func ended() async -> String {
@@ -163,14 +166,25 @@ public final class ForwardConnection: @unchecked Sendable {
     public func add(_ forward: PortForward) async throws {
         let result = try await ask("forward", forward)
         guard result.status == 0 else {
-            if forward.kind != .remote, forward.port < 1024 { throw ForwardFailure(message: "macOS only gives ports below 1024 to administrators.", isTemporary: false) }
-            throw ForwardFailure(message: forward.kind == .remote ? "The server didn’t open port \(forward.port). It may be in use there, or the server doesn’t allow it." : "ssh couldn’t open port \(forward.port) on this Mac.", isTemporary: false)
+            if forward.kind != .remote, forward.port < 1024 { throw ServerFailure(message: "macOS only gives ports below 1024 to administrators.", isTemporary: false) }
+            throw ServerFailure(message: forward.kind == .remote ? "The server didn’t open port \(forward.port). It may be in use there, or the server doesn’t allow it." : "ssh couldn’t open port \(forward.port) on this Mac.", isTemporary: false)
         }
     }
 
     public func remove(_ forward: PortForward) async throws {
         let result = try await ask("cancel", forward)
-        guard result.status == 0 else { throw ForwardFailure(message: "ssh couldn’t close port \(forward.port).", isTemporary: false) }
+        guard result.status == 0 else { throw ServerFailure(message: "ssh couldn’t close port \(forward.port).", isTemporary: false) }
+    }
+
+    /// Runs a command on the server, through its shell. `input` is what the command reads.
+    public func run(_ command: String, input: Data? = nil, timeout: Duration = .seconds(30), limit: Int? = nil) async throws -> CommandResult {
+        // If the connection is gone, ssh would look for a server called “kitbag”. The proxy that fails stops that.
+        let options = ["ControlMaster=no", "ProxyCommand=/usr/bin/false", "BatchMode=yes", "LogLevel=ERROR", "RequestTTY=no"].flatMap { ["-o", $0] }
+        let result: CommandResult
+        do { result = try await CommandRunner.run("/usr/bin/ssh", ["-F", "/dev/null", "-S", socket] + options + ["--", "kitbag", command], timeout: timeout, input: input, stopsWhenCanceled: true, limit: limit) } catch CommandError.timedOut { throw ServerFailure(message: "The server didn’t answer in time.", isTemporary: true) }
+        // The command may end with this code too, but then the connection is still there.
+        if result.status == 255, reason != nil || !FileManager.default.fileExists(atPath: socket) { throw ServerFailure(message: "The way to the server was cut.", isTemporary: true) }
+        return result
     }
 
     /// Without the user's config, whose own forwards ssh would send along.

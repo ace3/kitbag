@@ -42,9 +42,9 @@ public struct RemoteTarget: Sendable, Equatable {
     }
 
     /// Runs one command there without a terminal. It opens nothing else, changes no known host, and asks nothing.
-    /// With `agent`, the socket of an ssh-agent to ask instead of the user's own.
-    public func arguments(running command: String, agent: String? = nil) -> [String] {
-        sshArguments(["StdinNull=yes"], command: command, agent: agent)
+    /// With `agent`, the socket of an ssh-agent to ask instead of the user's own. `keepsAlive` notices a dead connection.
+    public func arguments(running command: String, agent: String? = nil, keepsAlive: Bool = false) -> [String] {
+        sshArguments(["StdinNull=yes"] + (keepsAlive ? ["ServerAliveInterval=15", "ServerAliveCountMax=3"] : []), command: command, agent: agent)
     }
 
     /// The first value of an option wins, so `special` comes before the usual ones.

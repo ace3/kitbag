@@ -44,8 +44,8 @@ public enum ListeningPorts {
     /// With `agent`, the socket of an ssh-agent to ask instead of the user's own.
     public static func on(_ target: RemoteTarget, agent: String? = nil) async throws -> [ListeningPort] {
         let words = target.arguments(running: "/bin/sh -c '\(script)'", agent: agent), result: CommandResult
-        do { result = try await CommandRunner.run(words[0], Array(words.dropFirst()), timeout: .seconds(60)) } catch CommandError.timedOut { throw ForwardFailure(message: "The server didn’t answer in time.", isTemporary: true) }
-        guard let ports = parse(result.output) else { throw result.status == 255 ? ForwardFailure(result.errorOutput) : ForwardFailure(message: "The server can’t list its ports.", isTemporary: false) }
+        do { result = try await CommandRunner.run(words[0], Array(words.dropFirst()), timeout: .seconds(60)) } catch CommandError.timedOut { throw ServerFailure(message: "The server didn’t answer in time.", isTemporary: true) }
+        guard let ports = parse(result.output) else { throw result.status == 255 ? ServerFailure(result.errorOutput) : ServerFailure(message: "The server can’t list its ports.", isTemporary: false) }
         return ports
     }
 

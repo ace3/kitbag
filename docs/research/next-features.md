@@ -191,6 +191,8 @@ Start with `uname -s` and choose from that. Send the script through `/bin/sh -c`
 
 **Gatekeeper stays the same.** By default it wants software from a registered developer that Apple has [notarized](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web). A self-signed app is neither, so the steps in the README stay as they are.
 
+**Tested later, on macOS 15:** a build with the certificate was allowed under Accessibility. A second, different build with the same certificate replaced it and was allowed at once, without a new approval. macOS's log showed no mismatch, unlike with ad hoc builds.
+
 ### Existing users
 
 They must allow Accessibility **once more**. The stored requirement names the old version's hash, which no new version can match. After that, updates should keep it. Say so in the release notes, and keep the hint in Settings for that one release.
@@ -244,7 +246,6 @@ The SwiftTerm column was read in its source: `EscapeSequenceParser.swift`, `Term
 
 ## Not verified
 
-- **Accessibility with a self-signed certificate.** TN3127 describes the mechanism with the microphone as its example. That Accessibility works the same way was not found in Apple's words and not tested, because that needs a certificate and a permission change. Try it with two test builds before promising it.
 - **That code signed with an untrusted self-signed certificate opens on another Mac** exactly as an ad hoc app does, after "Open Anyway". Not tested.
 - **The notification permission** may or may not carry over when the signature changes.
 - **Everything that needs a server:** the order of control socket and forwards, forwards that open only one of two addresses, and busy ports were read in the source of OpenSSH 9.9p2, not run. Reconnecting after sleep was not tried.

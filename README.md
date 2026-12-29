@@ -22,8 +22,10 @@ It is free and open source, and needs no account. What you make with it stays in
 - **Your real SSH config.** Comments, order and spacing stay as they are. You see every changed line before saving, each save makes a backup first, and `ssh` itself checks the result. If a change would also affect other hosts, the app says so.
 - **Routes.** Direct, through a jump host, or through Cloudflare (`cloudflared access`). The Auto route goes straight to a server while you are on its network, and the other way when you aren't.
 - **Connection test.** It checks each hop, so you see whether the jump host, the host key or the login is the problem.
+- **Tunnels.** Open a port of a server on this Mac, such as a database that only the server can reach, or bring one of your ports to the server. Tunnels come back after sleep and network changes.
+- **Open ports.** See which programs wait for connections on this Mac or a server, and open one of a server's ports here with a click.
 - **Google Cloud machines.** Pick one from the list of your installed `gcloud`, and it becomes an ordinary host, also through Google's tunnel.
-- **Also:** known hosts, key files, port forwarding, a history for each host, a list of Cloudflare tunnels, and a Doctor that finds common config mistakes.
+- **Also:** known hosts, key files, a history for each host, a list of Cloudflare tunnels, and a Doctor that finds common config mistakes.
 
 ### Terminal
 

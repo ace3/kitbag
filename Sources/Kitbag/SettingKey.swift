@@ -49,6 +49,10 @@ enum SettingKey {
     /// As a part of the screen.
     static let terminalWindowHeight = "terminalWindowHeight"
     static let terminalWindowHides = "terminalWindowHides"
+    /// Port forwards that open when the app starts.
+    static let startingTunnels = "startingTunnels"
+    /// Whether any is turned on now, which keeps the app in the menu bar.
+    static let hasTunnels = "hasTunnels"
     static let vaultSync = "vaultSync"
     static let vaultHours = "vaultHours"
     /// Public keys the vault gave to ssh-agent.

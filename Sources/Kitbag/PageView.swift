@@ -38,7 +38,8 @@ struct PageView: View {
                 case .knownHosts:
                     FilterField(text: $model.filter)
                     RefreshButton(model: model)
-                case .keys, .tunnels: RefreshButton(model: model)
+                case .keys: RefreshButton(model: model)
+                case .tunnels: TunnelButtons(model: model)
                 case .vault: VaultButtons(model: model)
                 case .secrets: SecretButtons(model: model)
                 case .logins: LoginButtons(model: model)
@@ -67,7 +68,7 @@ struct PageView: View {
                 case .vault: VaultPage(model: model)
                 case .secrets: SecretsPage(model: model)
                 case .agents: AgentsPage(model: model)
-                case .tunnels: TunnelsPage(model: model)
+                case .tunnels: TunnelsPage(model: model, tunnels: model.tunnels)
                 case .doctor: DoctorPage(model: model)
                 case .terminal: TerminalPage(model: model)
                 case .logins: LoginsPage(model: model)

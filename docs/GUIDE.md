@@ -8,6 +8,7 @@
 - [Connect and test](#connect-and-test)
 - [Use the built-in terminal](#use-the-built-in-terminal)
 - [Copy and edit files on a server](#copy-and-edit-files-on-a-server)
+- [Open a server's ports on this Mac](#open-a-servers-ports-on-this-mac)
 - [Open an S3 bucket](#open-an-s3-bucket)
 - [Open Google Drive or Dropbox](#open-google-drive-or-dropbox)
 - [Change or delete a connection](#change-or-delete-a-connection)
@@ -155,6 +156,37 @@ Choose **Browse Files** in a host's **…** menu, or press ⇧⌘B. The **Files*
 **What is running:** a light moves along the top of a side while something happens there. Files that are being deleted or renamed show a spinner instead of their icon. Whatever takes longer than a moment also gets a row under **Activity**, with the time so far. The number next to **Files** in the sidebar counts what is running, so you can look at another page meanwhile. The **×** in the row stops a deletion. What is deleted by then stays deleted. If you quit while something runs, the app asks first.
 
 It needs a server that offers SFTP, which nearly all SSH servers do, and a login with a key. It can't ask for a password or accept a new host key, so connect to a new server once in the terminal first. A key set to **Ask before each use** needs one approval per connection. Connections close when neither side shows the server, or after 15 minutes without use.
+
+AI agents can't use this page.
+
+## Open a server's ports on this Mac
+
+A tunnel makes a port of a server available on this Mac. Use one for a database or an admin page that only the server itself can reach. The connection goes through `ssh`, with the same routes and keys as everything else.
+
+![The Tunnels page with two open tunnels](images/tunnels.png)
+
+**From the list of open ports:** choose **Show Open Ports** in a host's **…** menu. Next to the port you want, click **Open on This Mac**. The tunnel gets the same number here if that is free, or the next free one.
+
+**By hand:** on the **Tunnels** page (⌘7), click **+**. There are three kinds:
+
+| Kind | What it does |
+| --- | --- |
+| To the Server | Opens a port on this Mac that leads to an address the server can reach. `localhost` is the server itself. |
+| From the Server | Opens a port on the server that leads to an address this Mac can reach. |
+| SOCKS Proxy | Opens a proxy on this Mac. A program that uses it reaches everything the server can. |
+
+**From your SSH config:** `LocalForward`, `RemoteForward` and `DynamicForward` lines of a host show up on the page by themselves, turned off. Lines in a section for every host, such as `Host *`, and forwards of socket files don't.
+
+- **How long a tunnel stays:** until you turn it off or quit Kitbag. While one is on, Kitbag stays in the menu bar when you close its window. Turn on **Start With Kitbag** in the **…** menu to get it back at the next start. One that you made here and that doesn't start with Kitbag is gone after you quit. To keep it, choose **Add to SSH Config…**.
+- **If the connection breaks,** such as after sleep or on another network, Kitbag notices within about half a minute and connects again by itself.
+- **When it needs you:** a key set to **Ask before each use**, an expired Cloudflare sign-in, or a key in the locked vault. The page then shows a button, or opens the tunnel when you unlock the vault. Kitbag never opens the browser by itself.
+- **If the port is taken,** Kitbag names the program that uses it and offers another port. It never stops the program.
+- **Who can use it:** only programs on this Mac. If your config opens a port to your network, with an address such as `*` or with `GatewayPorts yes`, the page warns you.
+- **"The server couldn't get there"** means that the tunnel works, but nothing answers where it leads.
+
+It needs a login with a key and a known host key, so connect to a new server once in the terminal first. While a tunnel from your config is open, `ssh` in a terminal may say that it can't open the same port. That does no harm, unless your config sets `ExitOnForwardFailure`.
+
+**Open Ports** also lists the programs on this Mac that wait for connections. On a Linux server you only see the names of your own programs. The rest say **Another user's program**. The list shows TCP ports, and looking changes nothing.
 
 AI agents can't use this page.
 
@@ -514,7 +546,7 @@ This protects the file if someone copies it or gets into your Dropbox or bucket.
 
 - **Known Hosts** lists saved server keys, including hidden (hashed) names of hosts in your config. **Forget…** removes one after making a copy of the file.
 - **Keys** lists private key files, which hosts use them, and problems such as wrong permissions.
-- **Tunnels** shows `cloudflared` tunnels on this Mac. It only shows them.
+- **Tunnels › Cloudflare** shows the `cloudflared` tunnels that run on this Mac. It only shows them. For the other tabs, see [Open a server's ports on this Mac](#open-a-servers-ports-on-this-mac).
 - **Doctor** finds mistakes in your config: missing keys, undefined jump hosts, files that ssh never reads, host-key checking turned off, and more.
 
 ## Settings

@@ -96,6 +96,7 @@ private struct SpacePage: View {
         case .hosts: model.hostCount(in: space)
         case .doctor: model.findings.count
         case .terminal: model.terminals.main.tabs.count
+        case .tunnels: model.tunnels.openCount
         case .files: model.files.transfers.count { !$0.isOver } + model.files.jobs.count(where: \.isShown)
         default: 0
         }

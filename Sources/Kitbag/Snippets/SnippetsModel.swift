@@ -12,6 +12,7 @@ final class SnippetsModel {
         let id = UUID()
         let title: String
         let code: String
+        let language: String
         var runs = false
         /// The terminal it was picked for.
         var session: UUID?
@@ -227,6 +228,7 @@ final class SnippetsModel {
         guard flush() else { return }
         var copy = snippets.first { $0.path == snippet.path } ?? snippet
         copy.title += " copy"
+        copy.abbreviation = ""
         copy.created = Date()
         add(copy, in: copy.folder)
     }
@@ -250,11 +252,11 @@ final class SnippetsModel {
     }
 
     /// Straight to the clipboard, or through the sheet if something has to be filled in first.
-    func copy(_ code: String, title: String) {
-        if FillIn.all(in: code).isEmpty {
+    func copy(_ code: String, _ language: String, title: String) {
+        if FillIn.all(in: code, language).isEmpty {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(code, forType: .string)
-        } else { sending = Sending(title: title, code: code) }
+        } else { sending = Sending(title: title, code: code, language: language) }
     }
 
     // MARK: Import

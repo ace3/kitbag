@@ -27,6 +27,8 @@ public struct Snippet: Sendable, Hashable, Identifiable {
     public var title: String
     public var tags: [String]
     public var isPinned = false
+    /// What to type to get the code, such as `gssh;`. Empty for none.
+    public var abbreviation = ""
     public var created: Date?
     /// Never empty.
     public var parts: [Part]
@@ -119,6 +121,7 @@ public struct Snippet: Sendable, Hashable, Identifiable {
                 let items = value.isEmpty ? more.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix("-") }.map { String($0.dropFirst()) } : Self.items(value)
                 tags = Self.tags(items.map { Self.unquoted($0.trimmingCharacters(in: .whitespaces)) })
             case "pinned" where value == "true" || value == "false": isPinned = value == "true"
+            case "abbreviation" where more.isEmpty && !value.isEmpty && Abbreviations.cleaned(Self.unquoted(value)) != nil: abbreviation = Self.unquoted(value)
             case "created" where Self.date(value) != nil: created = Self.date(value)
             default: others += [line] + more
             }
@@ -162,6 +165,7 @@ public struct Snippet: Sendable, Hashable, Identifiable {
         if title != Self.title(of: path) { top.append("title: \(Self.quoted(title))") }
         if !tags.isEmpty { top.append("tags: [\(tags.map(Self.quoted).joined(separator: ", "))]") }
         if isPinned { top.append("pinned: true") }
+        if !abbreviation.isEmpty { top.append("abbreviation: \(Self.quoted(abbreviation))") }
         if let created { top.append("created: \(created.formatted(.iso8601))") }
         top += others
 
@@ -208,7 +212,7 @@ public struct Snippet: Sendable, Hashable, Identifiable {
     public func matches(_ query: String) -> Bool {
         query.lowercased().split(separator: " ").allSatisfy { word in
             if word.hasPrefix("#"), word.count > 1 { return tags.contains { $0.lowercased().replacing(" ", with: "-") == word.dropFirst() } }
-            return path.localizedCaseInsensitiveContains(word) || title.localizedCaseInsensitiveContains(word) || tags.contains { $0.localizedCaseInsensitiveContains(word) }
+            return path.localizedCaseInsensitiveContains(word) || abbreviation.localizedCaseInsensitiveContains(word) || title.localizedCaseInsensitiveContains(word) || tags.contains { $0.localizedCaseInsensitiveContains(word) }
                 || parts.contains { $0.code.localizedCaseInsensitiveContains(word) || $0.note.localizedCaseInsensitiveContains(word) || $0.title.localizedCaseInsensitiveContains(word) || $0.language.lowercased() == word }
         }
     }

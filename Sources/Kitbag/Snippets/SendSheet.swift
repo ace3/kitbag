@@ -10,12 +10,12 @@ struct SendSheet: View {
     let sending: SnippetsModel.Sending
     @Environment(\.dismiss) private var dismiss
     @ViewState private var target: Target?
-    /// Only what was typed. The rest follows the host.
+    /// Only what was typed. The rest follows the host, so a field that says the same as before must not count.
     @ViewState private var typed: [String: String] = [:]
     @ViewState private var runs = false
 
     var body: some View {
-        let fillIns = FillIn.all(in: sending.code), code = FillIn.fill(sending.code, with: values(fillIns)), text = TerminalInput.visible(code)
+        let fillIns = FillIn.all(in: sending.code, sending.language), code = FillIn.fill(sending.code, sending.language, with: values(fillIns)), text = TerminalInput.visible(code)
         let empty = fillIns.filter { (typed[$0.name] ?? preset($0)).isEmpty }.map(\.name)
         let sessions = model.terminals.sessions.filter { $0.phase == .running }, hosts = model.fileHosts
         VStack(alignment: .leading, spacing: 16) {
@@ -36,22 +36,11 @@ struct SendSheet: View {
                     }
                     .optionRow(isLast: fillIns.isEmpty)
                     ForEach(fillIns) { fillIn in
-                        HStack {
-                            Text(fillIn.name)
-                            TextField(fillIn.name, text: Binding { typed[fillIn.name] ?? preset(fillIn) } set: { typed[fillIn.name] = $0 }, prompt: Text("Value"))
-                                .textFieldStyle(.plain).multilineTextAlignment(.trailing).labelsHidden().autocorrectionDisabled().accessibilityLabel(fillIn.name)
-                        }
-                        .optionRow(isLast: fillIn.id == fillIns.last?.id)
+                        FillInRow(name: fillIn.name, value: Binding { typed[fillIn.name] ?? preset(fillIn) } set: { if $0 != typed[fillIn.name] ?? preset(fillIn) { typed[fillIn.name] = $0 } }, isLast: fillIn.id == fillIns.last?.id)
                     }
                 }
             }
-            GlassGroup {
-                ScrollView {
-                    Text(text).font(.callout.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                }
-                .frame(height: min(max(CGFloat(text.utf8.count { $0 == 0x0A } + 1) * 16 + 24, 60), 260))
-                .accessibilityLabel("What is sent")
-            }
+            CodePreview(text: text, label: "What is sent")
             VStack(alignment: .leading, spacing: 6) {
                 Toggle("Press Return after it, which runs it", isOn: $runs)
                 if !empty.isEmpty {
@@ -71,7 +60,7 @@ struct SendSheet: View {
                     NSPasteboard.general.setString(code, forType: .string)
                     dismiss()
                 }
-                Button("Send") { send(code) }.keyboardShortcut(.defaultAction).disabled(target == nil || text.isEmpty || (runs && !empty.isEmpty))
+                Button("Send") { send() }.keyboardShortcut(.defaultAction).disabled(target == nil || text.isEmpty || (runs && !empty.isEmpty))
             }
         }
         .padding(20)
@@ -101,9 +90,9 @@ struct SendSheet: View {
         case .host(let alias): alias
         case .mac, nil: nil
         }
-        if target == .mac || session?.isLocal == true { return ["host": "localhost", "user": NSUserName(), "port": "22"][fillIn.name] ?? "" }
+        if target == .mac || session?.isLocal == true { return ["host": "localhost", "user": NSUserName(), "port": "22"][fillIn.name.lowercased()] ?? "" }
         guard let host = alias.flatMap(model.host(named:)) else { return "" }
-        return switch fillIn.name {
+        return switch fillIn.name.lowercased() {
         case "host": host.address
         case "alias": host.alias
         case "user": host.user ?? ""
@@ -112,7 +101,10 @@ struct SendSheet: View {
         }
     }
 
-    private func send(_ code: String) {
+    private func send() {
+        // Looks again: the shortcut can keep the action from before the typing.
+        let fillIns = FillIn.all(in: sending.code, sending.language), values = values(fillIns), code = FillIn.fill(sending.code, sending.language, with: values)
+        guard target != nil, !runs || values.values.allSatisfy({ !$0.isEmpty }) else { return }
         dismiss()
         switch target {
         case .session:

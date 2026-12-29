@@ -9,6 +9,7 @@ struct SettingsView: View {
         TabView {
             GeneralSettings(model: model).tabItem { Label("General", systemImage: "gearshape") }
             TerminalSettingsView(model: model).tabItem { Label("Terminal", systemImage: "apple.terminal") }
+            SnippetSettings(expander: model.expander).tabItem { Label("Snippets", systemImage: SidebarPage.snippets.symbol) }
             CalculatorSettings(quick: model.quickCalculator).tabItem { Label("Calculator", systemImage: SidebarPage.calculator.symbol) }
             LookSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }
             CommandSettings(model: model).tabItem { Label("Commands", systemImage: "checklist") }

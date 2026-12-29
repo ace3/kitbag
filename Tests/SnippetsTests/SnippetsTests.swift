@@ -141,13 +141,30 @@ private final class Folder {
 @Suite struct FillIns {
     @Test func findsAndFills() {
         let code = "ssh {{user:root}}@{{host}} -p {{port:22}} # {{host}}"
-        #expect(FillIn.all(in: code).map(\.name) == ["user", "host", "port"] && FillIn.all(in: code)[0].preset == "root")
-        #expect(FillIn.fill(code, with: ["host": "{{user}}", "port": ""]) == "ssh root@{{user}} -p  # {{user}}")
+        #expect(FillIn.all(in: code, "bash").map(\.name) == ["user", "host", "port"] && FillIn.all(in: code, "bash")[0].preset == "root")
+        #expect(FillIn.fill(code, "bash", with: ["host": "{{user}}", "port": ""]) == "ssh root@{{user}} -p  # {{user}}")
     }
 
     @Test(arguments: ["{{ .Values.name }}", "${{secrets.X}}", "${{name}}", "{{{raw}}}", "{{ name }}", "{{#if}}", "{{a b}}", "{host}", "{{1a}}"])
     func othersStay(_ code: String) {
-        #expect(FillIn.all(in: code).isEmpty && FillIn.fill(code, with: ["name": "x", "raw": "x", "a": "x"]) == code)
+        #expect(FillIn.all(in: code, "bash").isEmpty && FillIn.fill(code, "bash", with: ["name": "x", "raw": "x", "a": "x"]) == code)
+    }
+
+    @Test func likeDash() {
+        let code = "gcloud compute ssh ubuntu@__SERVER__ --zone=__zone-name__ # {{SERVER}} __SERVER__"
+        #expect(FillIn.all(in: code, "sh").map(\.name) == ["SERVER", "zone-name"])
+        #expect(FillIn.fill(code, "sh", with: ["SERVER": "__zone-name__", "zone-name": "a"]) == "gcloud compute ssh ubuntu@__zone-name__ --zone=a # __zone-name__ __zone-name__")
+        #expect(FillIn.all(in: "__A__@__B_C__:__D__", "").map(\.name) == ["A", "B_C", "D"])
+    }
+
+    @Test(arguments: [("a__b__c", "bash"), ("block__part__", "css"), ("____", ""), ("__ A __", ""), ("___A___", ""), ("__A", ""), ("__1__", ""), ("if __name__ == '__main__':", "py"), ("**a** __b__", "md"), ("__FILE__", "c"), ("__DIR__", "php"), ("__proto__", "js")])
+    func ownNamesStay(_ code: String, _ language: String) {
+        #expect(FillIn.all(in: code, language).isEmpty && FillIn.fill(code, language, with: ["b": "x", "A": "x", "name": "x"]) == code)
+    }
+
+    @Test func capitalsInOtherLanguages() {
+        #expect(FillIn.all(in: "connect('__HOST__', __name__)", "python").map(\.name) == ["HOST"])
+        #expect(FillIn.all(in: "__FILE__ {{HOST}}", "c").map(\.name) == ["HOST"])
     }
 }
 
@@ -159,6 +176,7 @@ private final class Folder {
     @Test func shell() {
         #expect(words("if [ $# -gt 2 ]; then echo \"a #b\" # c 'd\nfi", "sh") == ["keyword:if", "variable:$#", "number:2", "keyword:then", "keyword:echo", "string:\"a #b\"", "comment:# c 'd", "keyword:fi"])
         #expect(words("curl https://x.y/#z --set ${A} 'a\nb' {{host}}", "bash") == ["variable:${A}", "string:'a\nb'", "fillIn:{{host}}"])
+        #expect(words("ssh __HOST__", "bash") == ["fillIn:__HOST__"] && words("__HOST__", "c").isEmpty)
     }
     @Test func otherLanguages() {
         #expect(words("{\"a\": \"b\", \"c\": [1.5, true]}", "json") == ["key:\"a\"", "string:\"b\"", "key:\"c\"", "number:1.5", "keyword:true"])
@@ -227,5 +245,66 @@ private final class Folder {
         #expect(text("a\nb", true, true) == "\u{1B}[200~a\nb\u{1B}[201~\r")
         // A snippet can't leave the paste, or press Return or Control-C on its own.
         #expect(text("a\u{1B}[201~\rrm\u{3}\u{9B}", true, false) == "\u{1B}[200~a[201~rm\u{1B}[201~")
+    }
+}
+
+@Suite struct Abbreviating {
+    private func snippet(_ title: String, _ abbreviation: String, _ code: String = "x") -> Snippet {
+        var new = Snippet(path: title + ".md", title: title, parts: [.init(code: code)])
+        new.abbreviation = abbreviation
+        return new
+    }
+    /// The titles of what comes up, one key after the other.
+    private func typing(_ text: String, _ snippets: [Snippet]) -> [String] {
+        var watch = Abbreviations()
+        return text.compactMap { watch.type(String($0), among: snippets)?.title }
+    }
+
+    @Test func comesUpOnceTyped() {
+        let all = [snippet("a", "gssh;"), snippet("b", ";;d"), snippet("none", ""), snippet("empty", "zz;", "\n")]
+        #expect(typing("gssh;", all) == ["a"] && typing("echo gssh; gssh;", all) == ["a", "a"] && typing("$(gssh;", all) == ["a"])
+        // Inside of a word only if it starts with a sign.
+        #expect(typing("mygssh;", all).isEmpty && typing("my;;d", all) == ["b"])
+        #expect(typing("GSSH;", all).isEmpty && typing("zz;", all).isEmpty && typing("gssh", all).isEmpty)
+        #expect(typing(String(repeating: "a ", count: 100) + "gssh;", all) == ["a"])
+    }
+
+    @Test func followsTheKeys() {
+        let all = [snippet("a", "gssh;")]
+        #expect(typing("gsx\u{7F}sh;", all) == ["a"])
+        for key in ["\r", "\t", "\u{1B}", "\u{F702}"] { #expect(typing("gs\(key)sh;", all).isEmpty) }
+        #expect(typing("\u{7F}\u{7F}gssh;", all) == ["a"])
+        var watch = Abbreviations()
+        _ = watch.type("gss", among: all)
+        watch.reset()
+        #expect(watch.type("h;", among: all) == nil && watch.type("gssh;", among: all)?.title == "a")
+    }
+
+    @Test func longestWinsAndConflictsShow() {
+        let short = snippet("short", "h;"), long = snippet("long", ";h;"), first = snippet("first", "gs"), hidden = snippet("hidden", "gssh;"), same = snippet("same", "gs")
+        #expect(typing(" ;h;", [short, long]) == ["long"])
+        #expect(Abbreviations.conflict(of: hidden, among: [first, hidden])?.title == "first" && Abbreviations.conflict(of: first, among: [first, hidden]) == nil)
+        #expect(Abbreviations.conflict(of: same, among: [first, same])?.title == "first" && Abbreviations.conflict(of: first, among: [first, same])?.title == "same")
+        #expect(Abbreviations.conflict(of: snippet("none", ""), among: [first]) == nil)
+    }
+
+    @Test func whatCanBeOne() {
+        #expect(Abbreviations.cleaned("  gssh; ") == "gssh;" && Abbreviations.cleaned(" ") == "" && Abbreviations.cleaned("é`") == "é`")
+        for bad in ["a", "a b", "a\u{1}", String(repeating: "a", count: 41)] { #expect(Abbreviations.cleaned(bad) == nil, "\(bad)") }
+    }
+
+    @Test func isKeptInTheFile() {
+        for abbreviation in ["gssh;", "ssh`", "\"q\\", "true", "12", "#a", "[a,", "'a'", "a: b".replacing(" ", with: "")] {
+            let one = snippet("a", abbreviation)
+            #expect(Snippet(text: one.text, path: "a.md") == one, "\(one.text)")
+        }
+        #expect(Snippet(text: "---\nabbreviation: gssh;\n---\n", path: "a.md").abbreviation == "gssh;")
+        // What can't be one stays as it was written.
+        let other = Snippet(text: "---\nabbreviation: two words\n---\n", path: "a.md")
+        #expect(other.abbreviation.isEmpty && other.text.contains("abbreviation: two words"))
+    }
+
+    @Test func standsForTheFirstCode() {
+        #expect(Snippet(title: "a", parts: [.init(note: "n"), .init(code: "one"), .init(code: "two")]).expansion?.code == "one" && Snippet(title: "a").expansion == nil)
     }
 }

@@ -76,6 +76,16 @@ final class TerminalScreen {
 
     func insert(_ code: String, runs: Bool) { terminal.send(TerminalInput.bytes(code, isBracketed: waitsWithPastes, runs: runs)) }
 
+    /// Takes back characters that were just typed.
+    func erase(_ count: Int) { terminal.send([UInt8](repeating: 0x7F, count: count)) }
+
+    /// A program on this Mac reads a line without showing it. What a server asks for can't be told apart.
+    var isAskingForPassword: Bool {
+        var settings = termios()
+        guard tcgetattr(terminal.process.childfd, &settings) == 0 else { return false }
+        return settings.c_lflag & tcflag_t(ICANON) != 0 && settings.c_lflag & tcflag_t(ECHO) == 0
+    }
+
     func focus() { terminal.window?.makeFirstResponder(terminal) }
 
     func find(_ action: NSTextFinder.Action) {

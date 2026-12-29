@@ -31,6 +31,8 @@ enum SettingKey {
     /// Where the snippets are, such as `~/Documents/Snippets`.
     static let snippetFolder = "snippetFolder"
     static let snippetListWidth = "snippetListWidth"
+    /// Whether abbreviations of snippets are replaced in other apps too.
+    static let expandsInOtherApps = "expandsInOtherApps"
     /// Where the calculator's sheets are, such as `~/Documents/Sheets`.
     static let sheetFolder = "sheetFolder"
     static let sheetListWidth = "sheetListWidth"

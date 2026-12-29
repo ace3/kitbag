@@ -269,6 +269,15 @@ private final class Folder {
         #expect(typing(String(repeating: "a ", count: 100) + "gssh;", all) == ["a"])
     }
 
+    @Test func titleLikeInDash() {
+        #expect(typing("gcloudssh;", [snippet("gcloudssh;", "")]) == ["gcloudssh;"] && typing("ssh`", [snippet("ssh`", "")]) == ["ssh`"])
+        // The abbreviation counts if there is one.
+        #expect(typing("gcloudssh; g;", [snippet("gcloudssh;", "g;")]) == ["gcloudssh;"])
+        for title in ["gcloudssh", "C++", "two words;", ";", "Why?"] { #expect(typing(" " + title, [snippet(title, "")]).isEmpty, "\(title)") }
+        #expect(Abbreviations.conflict(of: snippet("a", "x;"), among: [snippet("x;", "")])?.title == "x;")
+        #expect(!snippet("ls;", "").text.contains("abbreviation"))
+    }
+
     @Test func followsTheKeys() {
         let all = [snippet("a", "gssh;")]
         #expect(typing("gsx\u{7F}sh;", all) == ["a"])

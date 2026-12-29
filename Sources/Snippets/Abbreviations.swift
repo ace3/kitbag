@@ -37,9 +37,9 @@ public struct Abbreviations: Sendable {
     /// The longest one that was just typed.
     private func match(among snippets: [Snippet]) -> Snippet? {
         var found: Snippet?
-        for snippet in snippets where !snippet.abbreviation.isEmpty && snippet.abbreviation.count > found?.abbreviation.count ?? 0 && typed.hasSuffix(snippet.abbreviation) && snippet.expansion != nil {
+        for snippet in snippets where !snippet.typedName.isEmpty && snippet.typedName.count > found?.abbreviation.count ?? 0 && typed.hasSuffix(snippet.typedName) && snippet.expansion != nil {
             // `ls;` isn't meant at the end of `tools;`.
-            if let first = snippet.abbreviation.first, isWord(first), let before = typed.dropLast(snippet.abbreviation.count).last, isWord(before) { continue }
+            if let first = snippet.typedName.first, isWord(first), let before = typed.dropLast(snippet.typedName.count).last, isWord(before) { continue }
             found = snippet
         }
         return found
@@ -49,15 +49,23 @@ public struct Abbreviations: Sendable {
 
     /// Another snippet that comes up when the abbreviation of this one is typed.
     public static func conflict(of snippet: Snippet, among snippets: [Snippet]) -> Snippet? {
-        guard !snippet.abbreviation.isEmpty else { return nil }
+        guard !snippet.typedName.isEmpty else { return nil }
         let others = snippets.filter { $0.path != snippet.path }
         var watch = Abbreviations()
-        for character in snippet.abbreviation { if let other = watch.type(String(character), among: others) { return other } }
+        for character in snippet.typedName { if let other = watch.type(String(character), among: others) { return other } }
         return nil
     }
 }
 
 extension Snippet {
+    /// What brings it up when it is typed: its abbreviation or, as in Dash, a title such as `gssh;`. Empty for none.
+    /// Only with a sign that hardly any other title ends in, unlike `C++`.
+    public var typedName: String {
+        if !abbreviation.isEmpty { return abbreviation }
+        guard let last = title.last, ";`".contains(last), Abbreviations.cleaned(title) == title else { return "" }
+        return title
+    }
+
     /// What its abbreviation stands for: the first part with code.
     public var expansion: Part? { parts.first { !TerminalInput.visible($0.code).isEmpty } }
 }

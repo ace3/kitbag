@@ -100,7 +100,7 @@ final class Expander {
         if terminal != session.id { typed.reset(); terminal = session.id }
         guard let snippet = typed.type(event.characters ?? "", among: model.snippets.snippets), let part = snippet.expansion else { return false }
         // The last key never gets there.
-        session.screen.erase(snippet.abbreviation.count - 1)
+        session.screen.erase(snippet.typedName.count - 1)
         model.insert(.init(title: snippet.title, code: part.code, language: part.language, session: session.id), in: session)
         return true
     }
@@ -111,7 +111,7 @@ final class Expander {
     func typeElsewhere(_ characters: String) {
         guard let model, let snippet = typed.type(characters, among: model.snippets.snippets), let part = snippet.expansion else { return }
         let app = NSWorkspace.shared.frontmostApplication
-        KeySender.erase(snippet.abbreviation.count)
+        KeySender.erase(snippet.typedName.count)
         guard !FillIn.all(in: part.code, part.language).isEmpty else { return KeySender.paste(TerminalInput.visible(part.code)) }
         panel?.close()
         let new = FillInPanel(title: snippet.title, code: part.code, language: part.language) { code in

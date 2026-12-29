@@ -27,7 +27,7 @@ public struct Snippet: Sendable, Hashable, Identifiable {
     public var title: String
     public var tags: [String]
     public var isPinned = false
-    /// What to type to get the code, such as `gssh;`. Empty for none.
+    /// What to type to get the code, such as `gssh;`. Empty for none, or for a title that is one. See `typedName`.
     public var abbreviation = ""
     public var created: Date?
     /// Never empty.

@@ -14,6 +14,7 @@ struct KitbagApp: App {
     @AppStorage(SettingKey.browserAccess) private var hasBrowserAccess = false
     @AppStorage(SettingKey.calculatorShortcut) private var calculatorShortcut = ""
     @AppStorage(SettingKey.terminalShortcut) private var terminalShortcut = ""
+    @AppStorage(SettingKey.expandsInOtherApps) private var expandsInOtherApps = false
 
     init() {
         SettingKey.registerDefaults(in: .standard)
@@ -30,7 +31,7 @@ struct KitbagApp: App {
         .restorationBehavior(.disabled)
         .commands { AppCommands(model: model) }
         Settings { SettingsView(model: model) }
-        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess || !calculatorShortcut.isEmpty || !terminalShortcut.isEmpty } set: { if !$0 { (model.agents.isOn, model.browser.isOn, model.quickCalculator.shortcut.hotKey, model.quickTerminal.shortcut.hotKey) = (false, false, nil, nil) } }) {
+        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess || !calculatorShortcut.isEmpty || !terminalShortcut.isEmpty || expandsInOtherApps } set: { if !$0 { (model.agents.isOn, model.browser.isOn, model.quickCalculator.shortcut.hotKey, model.quickTerminal.shortcut.hotKey, model.expander.worksInOtherApps) = (false, false, nil, nil, false) } }) {
             MenuBarMenu(model: model)
         } label: { MenuBarIcon(vault: model.vault) }
     }
@@ -55,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KitbagApp.model.browser.start()
         KitbagApp.model.quickCalculator.shortcut.start()
         KitbagApp.model.quickTerminal.shortcut.start()
+        KitbagApp.model.expander.start()
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.leaveDockIfClosed() }
         }

@@ -3,7 +3,7 @@ import AppKit
 
 /// Debug builds only: `KITBAG_SNAPSHOT=/path/to.png` writes the window to an image and quits.
 /// `KITBAG_SHOW` sets it up first, such as `host=web1,tab=file`, `group=work`, `page=doctor` or
-/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `snippets=/folder` uses a folder of snippets, `snippet=a.md` opens one, `code=text` changes its code and `bring=/file.json` imports. `sheets=/folder` uses a folder of sheets, `sheet=a.txt` opens one, `type=text` sets what the calculator says (`|` is a new line) `termkey=` does that for the terminal window, and `hotkey=8:1572864:C` or `hotkey=press` sets or presses the shortcut. `scan=/folder` looks at what fills a folder or a disk, and `into=name` opens a folder of it (`..` goes up), `bin=name` asks to delete one. `connect=web1` opens a terminal, `connect=mac` one on this Mac. `click=400:114`, `double=400:114`, `drag=400:114:500:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
+/// `search=web`. `go=right:/tmp` opens a folder on the Files page, `pick=left:a+b` selects files there and `permit=left:a` shows the permissions of one, `open=left:a` and `trash=left:a` open and delete it. `snippets=/folder` uses a folder of snippets, `snippet=a.md` opens one, `code=text` changes its code, `elsewhere=text` types in another app (and prints the keys that would be sent) and `bring=/file.json` imports. `sheets=/folder` uses a folder of sheets, `sheet=a.txt` opens one, `type=text` sets what the calculator says (`|` is a new line) `termkey=` does that for the terminal window, and `hotkey=8:1572864:C` or `hotkey=press` sets or presses the shortcut. `scan=/folder` looks at what fills a folder or a disk, and `into=name` opens a folder of it (`..` goes up), `bin=name` asks to delete one. `connect=web1` opens a terminal, `connect=mac` one on this Mac. `click=400:114`, `double=400:114`, `drag=400:114:500:114` and `key=down` (or `return`, `escape`, `cmd-k`, or text to type) then act
 /// like the mouse and keyboard, `press=Name` and `field=Name` use the control VoiceOver calls that, `menu=Edit>Redo` picks a menu item, `choose=Off` one of a menu opened by `press`, `wait=1` waits, and the state after each is printed. Add `-appearance light` or `-appearance dark` to choose the look.
 enum WindowSnapshot {
     static func runIfAsked(_ model: AppModel) {
@@ -33,7 +33,7 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "termkey=", "drag=", "bring=", "code=", "connect="].contains(where: part.hasPrefix) {
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "termkey=", "drag=", "bring=", "code=", "connect=", "elsewhere="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
@@ -59,6 +59,7 @@ enum WindowSnapshot {
         // A question from an agent floats over everything.
         if let question = NSApp.windows.first(where: { $0.isVisible && $0 is ApprovalPanel }) { return question }
         if let terminal = KitbagApp.model.quickTerminal.window { return terminal.attachedSheet ?? terminal.childWindows?.last { $0.isVisible && $0.canBecomeKey } ?? terminal }
+        if let question = NSApp.windows.first(where: { $0.isVisible && $0 is FillInPanel }) { return question }
         if let calculator = NSApp.windows.first(where: { $0.isVisible && $0 is CalculatorPanel }) { return calculator }
         let main = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.sheetParent == nil }
         // The Settings window isn't the main scene's.
@@ -154,6 +155,11 @@ enum WindowSnapshot {
             return
         }
         let snippets = KitbagApp.model.snippets
+        if step.hasPrefix("elsewhere=") {
+            Expander.record = { print("  \($0.replacing("\n", with: " ⏎ "))"); fflush(stdout) }
+            for character in value { KitbagApp.model.expander.typeElsewhere(String(character)) }
+            return
+        }
         if step.hasPrefix("connect=") { return value == "mac" ? KitbagApp.model.openLocalTerminal() : KitbagApp.model.openTerminal(String(value)) }
         if step.hasPrefix("snippets=") { return snippets.use(String(value)) }
         if step.hasPrefix("snippet=") { return snippets.select(snippets.snippets.first { $0.path == value }) }

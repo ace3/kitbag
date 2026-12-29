@@ -75,6 +75,8 @@ struct SnippetButtons: View {
                 Divider()
                 Button("Show Folder in Finder") { snippets.reveal(nil) }
                 Button("Choose Another Folder…") { snippets.chooseFolder() }
+                Divider()
+                SettingsLink { Text("Snippet Settings…") }
             } label: { Label("Snippets", systemImage: "ellipsis").labelStyle(.iconOnly) }
                 .glassMenu(circle: true)
                 .help("Import, or change the folder")
@@ -144,7 +146,11 @@ private struct SnippetRow: View {
         let detail = snippet.tags.isEmpty ? snippet.parts.lazy.map(\.language).first { !$0.isEmpty }.map { Language.named($0)?.name ?? $0 } ?? "" : snippet.tags.map { "#\($0)" }.joined(separator: " ")
         Button { snippets.select(snippet) } label: {
             VStack(alignment: .leading, spacing: 1) {
-                Text(snippet.title)
+                HStack(spacing: 6) {
+                    Text(snippet.title)
+                    Spacer(minLength: 0)
+                    if !snippet.abbreviation.isEmpty { Text(snippet.abbreviation).font(.caption.monospaced()).foregroundStyle(.secondary).layoutPriority(1).accessibilityLabel("Abbreviation \(snippet.abbreviation)") }
+                }
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
             .lineLimit(1)
@@ -167,9 +173,9 @@ private struct SnippetActions: View {
     let snippet: Snippet
 
     var body: some View {
-        if snippet.parts.count == 1, let code = snippet.parts.first?.code, !code.isEmpty {
-            Button("Copy Code") { snippets.copy(code, title: snippet.title) }
-            Button("Send to Terminal…") { snippets.flush(); snippets.sending = .init(title: snippet.title, code: code) }
+        if snippet.parts.count == 1, let part = snippet.parts.first, !part.code.isEmpty {
+            Button("Copy Code") { snippets.copy(part.code, part.language, title: snippet.title) }
+            Button("Send to Terminal…") { snippets.flush(); snippets.sending = .init(title: snippet.title, code: part.code, language: part.language) }
             Divider()
         }
         Button(snippet.isPinned ? "Unpin" : "Pin to Top") { snippets.setPinned(snippet, !snippet.isPinned) }
@@ -219,6 +225,22 @@ private struct SnippetDetail: View {
                             }
                         }
                         .font(.callout)
+                        HStack(spacing: 6) {
+                            Image(systemName: "character.cursor.ibeam").foregroundStyle(.secondary).accessibilityHidden(true)
+                            EditField(value: draft.snippet.abbreviation, placeholder: "Abbreviation that types it, such as gssh;", label: "Abbreviation", alignment: .left) {
+                                guard let new = Abbreviations.cleaned($0) else {
+                                    model.notice = Notice(title: "This Can’t Be an Abbreviation", message: "Use \(Abbreviations.lengths.lowerBound) to \(Abbreviations.lengths.upperBound) characters, without spaces.")
+                                    return false
+                                }
+                                draft.snippet.abbreviation = new
+                                return true
+                            }
+                        }
+                        .font(.callout)
+                        .help("Type this in a terminal to get the code. For other apps, turn it on in Settings.")
+                        if let other = Abbreviations.conflict(of: draft.snippet, among: snippets.snippets) {
+                            Label("Typing this brings up “\(other.title)”, which has the abbreviation \(other.abbreviation).", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                        }
                     }
                     ForEach($draft.snippet.parts) { $part in
                         PartView(snippets: snippets, part: $part, title: draft.snippet.title, isOnly: draft.snippet.parts.count == 1) { draft.snippet.parts.removeAll { $0.id == part.id } }
@@ -287,8 +309,8 @@ private struct PartView: View {
                     HStack(spacing: 12) {
                         LanguageMenu(language: $part.language)
                         Spacer()
-                        Button("Copy", systemImage: "doc.on.doc") { snippets.copy(part.code, title: name) }.help("Copy the code")
-                        Button("Send to Terminal…", systemImage: "apple.terminal") { snippets.flush(); snippets.sending = .init(title: name, code: part.code) }
+                        Button("Copy", systemImage: "doc.on.doc") { snippets.copy(part.code, part.language, title: name) }.help("Copy the code")
+                        Button("Send to Terminal…", systemImage: "apple.terminal") { snippets.flush(); snippets.sending = .init(title: name, code: part.code, language: part.language) }
                             .help("Paste it into a connection")
                     }
                     .buttonStyle(.borderless)

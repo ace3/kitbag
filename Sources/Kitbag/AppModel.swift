@@ -176,6 +176,7 @@ final class AppModel {
     let terminals = TerminalsModel()
     let files: FilesModel
     let snippets: SnippetsModel
+    let expander: Expander
     let calculator: CalculatorModel
     let quickCalculator: QuickCalculator
     let quickTerminal: QuickTerminal
@@ -248,6 +249,7 @@ final class AppModel {
         browser = BrowserModel(vault: vault, home: home, defaults: defaults)
         files = FilesModel(home: home)
         snippets = SnippetsModel(home: home, defaults: defaults)
+        expander = Expander(defaults: defaults)
         calculator = CalculatorModel(home: home, defaults: defaults)
         quickCalculator = QuickCalculator(defaults: defaults)
         quickTerminal = QuickTerminal(defaults: defaults)
@@ -260,6 +262,7 @@ final class AppModel {
         files.show = { [weak self] in self?.notice = $0 }
         snippets.show = { [weak self] in self?.notice = $0 }
         calculator.show = { [weak self] in self?.notice = $0 }
+        expander.model = self
         quickCalculator.model = self
         quickTerminal.model = self
         terminals.onQuickEmpty = { [weak self] in self?.quickTerminal.hide() }
@@ -314,7 +317,7 @@ final class AppModel {
     }
 
     /// Agents and Chrome need the app while its window is closed.
-    var staysInMenuBar: Bool { agents.isOn || browser.isOn || quickCalculator.shortcut.hotKey != nil || quickTerminal.shortcut.hotKey != nil }
+    var staysInMenuBar: Bool { agents.isOn || browser.isOn || quickCalculator.shortcut.hotKey != nil || quickTerminal.shortcut.hotKey != nil || expander.worksInOtherApps }
 
     // MARK: Loading
 

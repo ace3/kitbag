@@ -26,14 +26,14 @@ private struct SnippetPicker: View {
 
     /// One row for each piece of code.
     private struct Choice: Identifiable {
-        let id: String, title: String, code: String
+        let id: String, title: String, code: String, language: String
     }
 
     private var choices: [Choice] {
         Snippet.matching(query, in: model.snippets.snippets, pinnedFirst: query.isEmpty)
             .flatMap { snippet in
                 snippet.parts.enumerated().filter { !TerminalInput.visible($1.code).isEmpty }.map { index, part in
-                    Choice(id: "\(snippet.path)#\(index)", title: part.title.isEmpty ? snippet.title : "\(snippet.title): \(part.title)", code: part.code)
+                    Choice(id: "\(snippet.path)#\(index)", title: part.title.isEmpty ? snippet.title : "\(snippet.title): \(part.title)", code: part.code, language: part.language)
                 }
             }
     }
@@ -126,16 +126,23 @@ private struct SnippetPicker: View {
     private func use(_ choice: Choice?, runs: Bool) {
         guard let choice, session.phase == .running else { return }
         close()
-        // Several lines run on their own where pastes aren't held back. The sheet says so.
-        if !FillIn.all(in: choice.code).isEmpty || (TerminalInput.visible(choice.code).contains("\n") && !session.screen.waitsWithPastes) {
-            model.snippets.sending = .init(title: choice.title, code: choice.code, runs: runs, session: session.id)
-            // The sheet is in the main window.
-            if group.isQuick { model.openWindow() }
-        } else {
-            session.screen.insert(choice.code, runs: runs)
-            session.screen.focus()
-        }
+        model.insert(.init(title: choice.title, code: choice.code, language: choice.language, runs: runs, session: session.id), in: session)
     }
 
     private func close() { group.isPickingSnippet = false }
+}
+
+extension AppModel {
+    /// Puts a snippet at the prompt, or asks first if something has to be filled in.
+    func insert(_ sending: SnippetsModel.Sending, in session: TerminalSession) {
+        // Several lines run on their own where pastes aren't held back. The sheet says so.
+        if !FillIn.all(in: sending.code, sending.language).isEmpty || (TerminalInput.visible(sending.code).contains("\n") && !session.screen.waitsWithPastes) {
+            snippets.sending = sending
+            // The sheet is in the main window.
+            if terminals.group(of: session)?.isQuick == true { openWindow() }
+        } else {
+            session.screen.insert(sending.code, runs: sending.runs)
+            session.screen.focus()
+        }
+    }
 }

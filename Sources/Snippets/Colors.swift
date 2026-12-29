@@ -24,7 +24,7 @@ public enum Colors {
             case .code, .keys, .json: reader.code(language)
             }
         }
-        return reader.tokens + FillIn.ranges(in: code).map { Token(range: $0, kind: .fillIn) }
+        return reader.tokens + FillIn.ranges(in: code, name).map { Token(range: $0, kind: .fillIn) }
     }
 
     private struct Reader {

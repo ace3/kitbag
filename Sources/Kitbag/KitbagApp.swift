@@ -15,6 +15,9 @@ struct KitbagApp: App {
     @AppStorage(SettingKey.calculatorShortcut) private var calculatorShortcut = ""
     @AppStorage(SettingKey.terminalShortcut) private var terminalShortcut = ""
     @AppStorage(SettingKey.expandsInOtherApps) private var expandsInOtherApps = false
+    @AppStorage(SettingKey.hasTunnels) private var hasTunnels = false
+
+    private var needsMenuBar: Bool { hasAgentAccess || hasBrowserAccess || !calculatorShortcut.isEmpty || !terminalShortcut.isEmpty || expandsInOtherApps || hasTunnels }
 
     init() {
         SettingKey.registerDefaults(in: .standard)
@@ -31,7 +34,8 @@ struct KitbagApp: App {
         .restorationBehavior(.disabled)
         .commands { AppCommands(model: model) }
         Settings { SettingsView(model: model) }
-        MenuBarExtra(isInserted: Binding { hasAgentAccess || hasBrowserAccess || !calculatorShortcut.isEmpty || !terminalShortcut.isEmpty || expandsInOtherApps } set: { if !$0 { (model.agents.isOn, model.browser.isOn, model.quickCalculator.shortcut.hotKey, model.quickTerminal.shortcut.hotKey, model.expander.worksInOtherApps) = (false, false, nil, nil, false) } }) {
+        // SwiftUI also reports an icon that went because nothing needs it any more. Only the user's own removal turns things off.
+        MenuBarExtra(isInserted: Binding { needsMenuBar } set: { if !$0, needsMenuBar { model.tunnels.closeAll(); (model.agents.isOn, model.browser.isOn, model.quickCalculator.shortcut.hotKey, model.quickTerminal.shortcut.hotKey, model.expander.worksInOtherApps) = (false, false, nil, nil, false) } }) {
             MenuBarMenu(model: model)
         } label: { MenuBarIcon(vault: model.vault) }
     }
@@ -79,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         KitbagApp.model.files.quit()
+        KitbagApp.model.tunnels.quit()
         KitbagApp.model.agents.stop()
         KitbagApp.model.browser.stop()
     }

@@ -17,7 +17,7 @@ public struct ForwardFailure: Error, Equatable, LocalizedError {
         if says("Host key verification failed") { self.init(message: "This server’s key isn’t in known_hosts yet. Connect once in the terminal and check it.", isTemporary: false); return }
         // The last thing it said, apart from good-byes that follow the reason.
         let line = lines.last { !$0.isEmpty && !$0.hasPrefix("@") && !$0.contains(" INF ") && !$0.hasPrefix("Connection closed by UNKNOWN") && !$0.hasPrefix("kex_exchange_identification") } ?? lines.last { !$0.isEmpty }
-        self.init(message: line.map { $0.hasPrefix("Connection closed by UNKNOWN") ? "The way to the server was cut." : $0 } ?? "The connection ended.", isTemporary: !says("Permission denied", "Too many authentication failures", "Bad configuration option", "no matching", "command not found", "No such file"))
+        self.init(message: line.map { $0.hasPrefix("Connection closed by UNKNOWN") || $0.hasPrefix("client_loop:") ? "The way to the server was cut." : $0.hasPrefix("ssh: connect to ") ? "Can’t \($0.dropFirst(5))" : $0 } ?? "The connection ended.", isTemporary: !says("Permission denied", "Too many authentication failures", "Bad configuration option", "no matching", "command not found", "No such file"))
     }
 }
 

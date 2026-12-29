@@ -24,8 +24,15 @@ struct MenuBarMenu: View {
         Button("Terminal") { model.quickTerminal.show() }
         Button("Calculator") { model.quickCalculator.show() }
         Button("Agents…") { open(.agents) }
+        Button(tunnels) { model.tunnels.tab = .forwards; open(.tunnels) }
         Divider()
         Button("Quit Kitbag") { NSApp.terminate(nil) }
+    }
+
+    private var tunnels: String {
+        let tunnels = model.tunnels
+        if tunnels.needsUser { return "Tunnels: One Needs You…" }
+        return tunnels.openCount == 0 ? "Tunnels…" : "Tunnels (\(tunnels.openCount) Open)…"
     }
 
     private func open(_ page: SidebarPage) {

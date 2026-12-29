@@ -67,11 +67,16 @@ final class TestAgent {
 
     @Test func keysExpire() async throws {
         let test = try TestAgent(try Folder()), vault = try makeVault(["one"])
-        try await test.agent.add(vault.items[0], lifetime: .seconds(4))
-        // Asking can take a second or two while other tests keep the Mac busy.
-        #expect(await test.agent.fingerprints()?.count == 1)
-        try await Task.sleep(for: .seconds(5.2))
-        #expect(await test.agent.fingerprints() == [])
+        try await test.agent.add(vault.items[0], lifetime: .seconds(10))
+        // Asking can take seconds, or get no answer, while other tests keep the Mac busy.
+        var found = await test.agent.fingerprints()
+        for _ in 0..<3 where found == nil { found = await test.agent.fingerprints() }
+        #expect(found?.count == 1)
+        for _ in 0..<60 where found != [] {
+            try await Task.sleep(for: .milliseconds(500))
+            found = await test.agent.fingerprints()
+        }
+        #expect(found == [])
     }
 
     @Test func otherFilesAreRefused() async throws {

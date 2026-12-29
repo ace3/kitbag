@@ -49,7 +49,7 @@ import Testing
 
     @Test func reasons() {
         #expect(ForwardFailure("web: Permission denied (publickey).\n").isTemporary == false)
-        #expect(ForwardFailure("ssh: connect to host 10.0.0.1 port 22: No route to host\r\n") == .init(message: "ssh: connect to host 10.0.0.1 port 22: No route to host", isTemporary: true))
+        #expect(ForwardFailure("ssh: connect to host 10.0.0.1 port 22: No route to host\r\n") == .init(message: "Can’t connect to host 10.0.0.1 port 22: No route to host", isTemporary: true))
         #expect(ForwardFailure("No ED25519 host key is known for web and you have requested strict checking.\nHost key verification failed.\n").message.contains("known_hosts yet"))
         #expect(ForwardFailure("").isTemporary)
         #expect(ForwardConnection.trouble("channel 2: open failed: connect failed: Connection refused") == "The server couldn’t get there: Connection refused")

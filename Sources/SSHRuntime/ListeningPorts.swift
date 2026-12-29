@@ -15,8 +15,8 @@ public struct ListeningPort: Hashable, Identifiable, Sendable {
 
     /// What usually has this port. Only a hint.
     public var usualUse: String? {
-        [22: "SSH", 25: "Mail", 53: "DNS", 80: "Web", 443: "Web", 631: "Printing", 2375: "Docker", 3000: "Web app", 3306: "MySQL", 5000: "Web app", 5432: "PostgreSQL", 5672: "RabbitMQ",
-         6379: "Redis", 8080: "Web app", 9000: "Web app", 9090: "Prometheus", 9200: "Elasticsearch", 11211: "Memcached", 15672: "RabbitMQ", 27017: "MongoDB"][port]
+        [22: "SSH", 25: "mail", 53: "DNS", 80: "a website", 443: "a website", 631: "printing", 2375: "Docker", 3000: "a web app", 3306: "MySQL", 5000: "a web app", 5432: "PostgreSQL", 5672: "RabbitMQ",
+         6379: "Redis", 8080: "a web app", 9000: "a web app", 9090: "Prometheus", 9200: "Elasticsearch", 11211: "Memcached", 15672: "RabbitMQ", 27017: "MongoDB"][port]
     }
 
     /// The address to lead to from the machine itself.

@@ -39,6 +39,8 @@ final class VaultModel {
     private(set) var sharedFolders: [String] = []
     private(set) var sharedHosts: [String] = []
     @ObservationIgnored var onLock: [() -> Void] = []
+    /// Once ssh-agent has the keys.
+    @ObservationIgnored var onUnlock: () -> Void = {}
     /// The open secret. Gone when the vault locks, because it holds readable values.
     var draft: SecretDraft?
     /// What to do once the user has agreed to lose the draft's changes.
@@ -139,6 +141,7 @@ final class VaultModel {
         phase = .unlocked
         publish()
         await lend(again: true)
+        onUnlock()
     }
 
     /// Forgets the keys here and in the agent.

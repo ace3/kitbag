@@ -375,6 +375,7 @@ The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click a
 | `rent = 1,150` | The same, as a name. `rent += 50` changes it from there on |
 | `taxi about 25` | 25. Words the calculator doesn't know are left out and shown in gray |
 | `prev` | The answer above |
+| `line3 * 2` | Twice the answer of the third line. It is shown as that answer in a small box |
 | `sum`, `average`, `count` | Of the lines above, up to an empty line, a heading or a line of dashes. `total` and `avg` work too |
 | `subtotal` | The lines since the last `subtotal` |
 | `total of 3, 4 and 9` | Of the numbers on the line. Also `average of`, `median of`, `count of`, `standard deviation of`, `larger of`, `smaller of` |
@@ -396,14 +397,21 @@ The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click a
 - **Loose typing is forgiven.** `20 + 400 +` is 420, `(1 + 2` is 3, and in `total = 3 * 4 = 12` the last part is the answer and the first part its name.
 - **Names** can have several words, digits, `_` and `-`: `monthly rent`, `eth-usd`, `2400g`. A name you give wins over a word with a meaning, such as `total` or `x`.
 - **Totals leave out** percentages and other totals.
+- **Escape finishes a name** that you started to type. Rest the pointer on a name or on a box to see what it stands for.
 - A line without a number is a note. A **?** marks a line that the calculator understood but can't answer, such as `1 / 0`; click it to see why at the bottom.
 - There are no units, currencies or dates. Their words are left out: `450 USD` is 450.
+
+**Use the answer of another line.** Double-click an answer to put it at the cursor, or press ⌘\\ for the nearest answer above. Only lines above the cursor can be used. In the file it is the word `line` with the line's number, as in `line3`. When you add or remove lines, Kitbag changes the numbers, so each one still points to its line; ⌘Z takes that back together with your edit. If you delete the line it points to, the box shows **?**. In another editor nothing changes the numbers for you.
+
+**The total of a sheet** is at the bottom right. It adds every line with a number, except a name's value such as `fee = 20`, a percentage, a line that is itself a total, and a line that another line uses. Select several lines to see the total of only those. Click it to show the average, the median or the count instead, or to copy it. Press ⌘T to add a line with `total` below the cursor; both shortcuts are also in the menu of a right-click on the text.
+
+**Names for every sheet.** Under **Settings › Calculator**, write one on each line, as in `unit = 10^3`. Every sheet and the quick calculation can use them. A sheet can give the name another value for itself.
 
 **How answers look.** Under **Settings › Calculator** choose the most decimals (six at first), whether thousands get commas, and how large numbers are written: all digits, short as `1.7M`, or as `1.7e21`. This only changes how answers look: later lines use every digit, and the app calculates with 38 of them. To show one answer another way, right-click it, or end its line with `to 2 dp`. Copying gives at least twelve decimals, without commas. Square and cube roots are exact; logarithms, sines and other powers are exact to about 15 digits.
 
 **Keep sheets.** The **Quick calculation** is always there and is kept in the app's settings. To keep more, choose a folder: each sheet is a `.txt` file in it. Changes are saved as you type, and if another app changes the same file meanwhile, both versions are kept. They aren't encrypted. **Save as Sheet…** turns the quick calculation into a file and starts a new one.
 
-**Open it over any app.** Set a shortcut under **Settings › Calculator**. It opens a small window with the quick calculation, and closes it again; Escape does too. Kitbag has to be running, so while a shortcut is set it stays in the menu bar when you close its window.
+**Open it over any app.** Set a shortcut under **Settings › Calculator**. It opens a small window with the quick calculation, and closes it again; Escape does too, unless it can finish a name. Kitbag has to be running, so while a shortcut is set it stays in the menu bar when you close its window.
 
 AI agents can't use this page.
 

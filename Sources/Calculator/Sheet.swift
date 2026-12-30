@@ -9,6 +9,7 @@ import Foundation
 ///     tax = 11%               11%
 ///     Hotel + tax             399.6  // a comment
 ///     taxi about 25           25     words the calculator doesn't know are left out
+///     line2 * 2               720    the answer of the second line
 public struct Sheet: Sendable, Equatable {
     public struct Line: Sendable, Equatable {
         public var value: Value?
@@ -16,6 +17,24 @@ public struct Sheet: Sendable, Equatable {
         public var problem: String?
         /// Where the line starts, in UTF-16.
         public var start = 0
+        /// Is part of the sheet's total: an amount that isn't a name's value, a total of other lines, or used by a later line.
+        public var counts = false
+    }
+
+    /// `line3` in a line: the answer of the third line.
+    public struct Reference: Sendable, Equatable {
+        public var range: NSRange
+        /// The line it points to, counted from 0. `nil` if there is no such line above.
+        public var line: Int?
+        public var value: Value?
+    }
+
+    /// What the answers of some lines come to.
+    public struct Summary: Sendable, Equatable {
+        public var sum = Decimal()
+        public var count = 0
+        public var average = Decimal()
+        public var median = Decimal()
     }
 
     public enum Mark: Sendable { case heading, comment, label, name, ignored }
@@ -24,13 +43,19 @@ public struct Sheet: Sendable, Equatable {
     public private(set) var lines: [Line] = []
     /// What to color, in UTF-16.
     public private(set) var marks: [(range: NSRange, mark: Mark)] = []
+    public private(set) var references: [Reference] = []
+    /// Where a name is used, and what it stands for there.
+    public private(set) var uses: [(range: NSRange, value: Value)] = []
+    /// Every name after the last line, with the ones it was given.
+    public private(set) var names: [String: Value] = [:]
 
-    public static func == (a: Sheet, b: Sheet) -> Bool { a.lines == b.lines }
+    public static func == (a: Sheet, b: Sheet) -> Bool { a.lines == b.lines && a.references == b.references }
 
     static let longestLine = 2_000
 
-    public init(_ text: String) {
-        var scope = Scope(), offset = 0
+    /// `names` are those from elsewhere, which every line can use.
+    public init(_ text: String, names: [String: Value] = [:]) {
+        var scope = Scope(names: names), offset = 0
         // As text views split paragraphs.
         for line in text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" || $0 == "\u{2029}" }) {
             var result = read(String(line), offset, &scope)
@@ -39,6 +64,18 @@ public struct Sheet: Sendable, Equatable {
             offset += line.utf16.count
             if line.endIndex < text.endIndex { offset += text[line.endIndex].utf16.count }
         }
+        self.names = scope.names
+    }
+
+    /// Of the lines that count, or of every amount among `chosen`. `nil` if there is none.
+    public func summary(of chosen: Range<Int>? = nil) -> Summary? {
+        let amounts: [Decimal] = (chosen.map { $0.clamped(to: 0..<lines.count) } ?? 0..<lines.count).compactMap { index in
+            guard let value = lines[index].value, !value.isPercent, !value.isTruth, chosen != nil || lines[index].counts else { return nil }
+            return value.amount
+        }
+        guard !amounts.isEmpty else { return nil }
+        let sum = amounts.reduce(0, +)
+        return Summary(sum: sum, count: amounts.count, average: sum / Decimal(amounts.count), median: Functions.median(amounts))
     }
 
     private mutating func read(_ line: String, _ start: Int, _ scope: inout Scope) -> Line {
@@ -99,12 +136,13 @@ public struct Sheet: Sendable, Equatable {
             let other = tokens.firstIndex { $0.isWord && $0.text == "else" } ?? tokens.count
             guard then < other else { return Line() }
             let asked = evaluate(Array(tokens[1..<then]), scope)
+            note(asked)
             guard let condition = asked.value, condition.isTruth else { return Line(problem: asked.value == nil ? asked.problem : "After “if” goes a comparison, as in price > 100.") }
-            marks += asked.marks
+            (marks, uses) = (marks + asked.marks, uses + asked.uses)
             let chosen = Array(condition.amount != 0 ? tokens[(then + 1)..<other] : tokens[min(other + 1, tokens.count)...])
             return chosen.isEmpty ? Line() : statement(chosen, label, &scope, canBranch: false)
         }
-        var names = label.map { [$0] } ?? [], change: String?
+        var names = label.map { [$0] } ?? [], change: String?, isDeclared = false
         // 5 + 3 =
         if tokens.last?.isSymbol("=") == true { tokens.removeLast() }
         let signs = tokens.indices.filter { tokens[$0].kind == .symbol && ["=", "+=", "-=", "*=", "/="].contains(tokens[$0].text) }
@@ -115,6 +153,7 @@ public struct Sheet: Sendable, Equatable {
                     change = String(tokens[first].text.first!)
                 }
                 names.append(name)
+                isDeclared = true
                 marks.append((NSUnionRange(tokens[0].range, tokens[first - 1].range), .name))
             }
             // In a = b = c, the last part is the answer.
@@ -123,6 +162,7 @@ public struct Sheet: Sendable, Equatable {
         guard !tokens.isEmpty else { return Line() }
 
         var found = evaluate(tokens, scope)
+        note(found)
         if let change, let name = names.last, let old = scope.names[name], let value = found.value {
             // The same rules as if it were written out, such as price += 10%.
             let sign = Token(kind: .symbol, text: change, raw: change, range: NSRange(), isAttached: false)
@@ -130,18 +170,25 @@ public struct Sheet: Sendable, Equatable {
             do throws(Problem) { found.value = try whole.result() } catch { (found.value, found.problem) = (nil, error.message) }
         }
         guard let value = found.value else { return Line(problem: found.problem) }
-        marks += found.marks
+        (marks, uses) = (marks + found.marks, uses + found.uses)
         for name in names { scope.names[name] = value }
         scope.previous = value
         // A rate among amounts isn't one of them.
-        if !value.isPercent, !value.isTruth, !found.isTotal {
+        let isAmount = !value.isPercent && !value.isTruth && !found.isTotal
+        if isAmount {
             scope.block.sum += value.amount
             scope.block.count += 1
             scope.part.sum += value.amount
             scope.part.count += 1
         }
         if found.isSubtotal { scope.part = .init() }
-        return Line(value: value)
+        return Line(value: value, counts: isAmount && !isDeclared)
+    }
+
+    /// Keeps the references of a calculation, also if it has no answer. A line that another one uses isn't counted twice.
+    private mutating func note(_ found: Found) {
+        references += found.references
+        for case let line? in found.references.map(\.line) { lines[line].counts = false }
     }
 
     /// `nil` if it can't be one.
@@ -176,11 +223,15 @@ public struct Sheet: Sendable, Equatable {
         var isTotal = false
         var isSubtotal = false
         var marks: [(range: NSRange, mark: Mark)] = []
+        var references: [Reference] = []
+        var uses: [(range: NSRange, value: Value)] = []
     }
 
     /// Tries it as written, then without the words it doesn't know, then with the numbers alone.
     private func evaluate(_ tokens: [Token], _ scope: Scope) -> Found {
-        let (resolved, names) = Self.resolve(tokens, scope)
+        let filled = Self.resolve(tokens, scope, lines)
+        let (resolved, names) = (filled.tokens, filled.uses.map(\.range))
+        if let problem = filled.problem { return Found(problem: problem, references: filled.references) }
         let hasValue = resolved.indices.contains { index in
             let token = resolved[index]
             guard token.isWord else { return token.isNumber || token.isValue }
@@ -189,12 +240,13 @@ public struct Sheet: Sendable, Equatable {
         func attempt(_ kept: [Token], _ left: [NSRange]) throws(Problem) -> Found {
             var parser = Parser(Self.tidied(kept), scope)
             let value = try parser.result()
-            return Found(value: value, isTotal: parser.isTotal, isSubtotal: parser.isSubtotal, marks: (names + parser.names).map { ($0, .name) } + (left + parser.ignored).map { ($0, .ignored) })
+            return Found(value: value, isTotal: parser.isTotal, isSubtotal: parser.isSubtotal, marks: (names + parser.names).map { ($0, .name) } + (left + parser.ignored).map { ($0, .ignored) },
+                         references: filled.references, uses: filled.uses)
         }
         let known = Self.known(resolved)
         let isClean = known.kept.count == resolved.count
         // "Total so far" is a note, not the total.
-        guard isClean || resolved.contains(where: { $0.isNumber || $0.isValue || ($0.isWord && ["true", "false"].contains($0.text)) }), !known.hasUnknownCall else { return Found() }
+        guard isClean || resolved.contains(where: { $0.isNumber || $0.isValue || ($0.isWord && ["true", "false"].contains($0.text)) }), !known.hasUnknownCall else { return Found(references: filled.references) }
         let problem: Problem
         do throws(Problem) { return try attempt(known.kept, known.left) } catch { problem = error }
         if !(isClean && problem.isFinal) {
@@ -208,30 +260,52 @@ public struct Sheet: Sendable, Equatable {
             let numbers = bare.filter { !$0.isValue }
             if numbers.count < bare.count, let found = try? attempt(numbers, words) { return found }
         }
-        return Found(problem: isClean && hasValue ? problem.message : nil)
+        return Found(problem: isClean && hasValue ? problem.message : nil, references: filled.references)
     }
 
-    /// Puts what a name stands for in its place. The longest name that starts at a word wins, and it can have several words.
-    private static func resolve(_ tokens: [Token], _ scope: Scope) -> (tokens: [Token], names: [NSRange]) {
-        guard !scope.names.isEmpty else { return (tokens, []) }
-        var result: [Token] = [], names: [NSRange] = [], at = 0
-        result.reserveCapacity(tokens.count)
+    private struct Filled {
+        var tokens: [Token]
+        var uses: [(range: NSRange, value: Value)] = []
+        var references: [Reference] = []
+        /// Why a reference has nothing to give.
+        var problem: String?
+    }
+
+    /// The number in `line3`, if this is such a word.
+    static func lineNumber(_ word: String) -> Int? {
+        guard word.hasPrefix("line"), word.count > 4, word.count <= 10, word.dropFirst(4).allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int(word.dropFirst(4))
+    }
+
+    /// Puts what a name or `line3` stands for in its place. The longest name that starts at a word wins, and it can have several words.
+    private static func resolve(_ tokens: [Token], _ scope: Scope, _ above: [Line]) -> Filled {
+        guard !scope.names.isEmpty || tokens.contains(where: { $0.isWord && $0.text.hasPrefix("line") }) else { return Filled(tokens: tokens) }
+        var filled = Filled(tokens: []), at = 0
+        filled.tokens.reserveCapacity(tokens.count)
         while at < tokens.count {
             var count = tokens[at].isWord || tokens[at].isNumber ? min(8, tokens.count - at) : 0
             while count > 0 {
                 let part = tokens[at..<(at + count)]
                 if count > 1 || tokens[at].isWord, let key = key(part), let value = scope.names[key] {
                     let range = NSUnionRange(part.first!.range, part.last!.range)
-                    result.append(Token(kind: .value(value), text: "", raw: part.map(\.raw).joined(separator: " "), range: range, isAttached: part.first!.isAttached))
-                    names.append(range)
+                    filled.tokens.append(Token(kind: .value(value), text: "", raw: part.map(\.raw).joined(separator: " "), range: range, isAttached: part.first!.isAttached))
+                    filled.uses.append((range, value))
                     break
                 }
                 count -= 1
             }
-            if count == 0 { result.append(tokens[at]) }
+            if count == 0, tokens[at].isWord, let number = lineNumber(tokens[at].text) {
+                let token = tokens[at], value = number > 0 && number <= above.count ? above[number - 1].value : nil
+                filled.references.append(Reference(range: token.range, line: value == nil ? nil : number - 1, value: value))
+                if let value {
+                    filled.tokens.append(Token(kind: .value(value), text: "", raw: token.raw, range: token.range, isAttached: token.isAttached))
+                } else if filled.problem == nil {
+                    filled.problem = number == 0 ? "The line it pointed to was deleted." : number > above.count ? "Line \(number) isn’t above this line." : "Line \(number) has no answer."
+                }
+            } else if count == 0 { filled.tokens.append(tokens[at]) }
             at += max(count, 1)
         }
-        return (result, names)
+        return filled
     }
 
     /// Without what the calculator doesn't read: unknown words, signs such as `@`, and comments in parentheses.

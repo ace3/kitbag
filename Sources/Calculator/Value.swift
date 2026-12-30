@@ -132,3 +132,8 @@ extension Decimal {
 
     var isWhole: Bool { self == rounded(0) }
 }
+
+extension Value {
+    /// A plain number.
+    public init(_ amount: Decimal) { self.init(amount: amount) }
+}

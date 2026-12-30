@@ -50,6 +50,10 @@ enum SettingKey {
     static let calculatorGroups = "calculatorGroups"
     /// How large answers are written. See `Format.Large`.
     static let calculatorLarge = "calculatorLarge"
+    /// Names that every sheet can use, as the lines of a sheet.
+    static let calculatorNames = "calculatorNames"
+    /// What the footer of a sheet shows of its answers. See `SheetSummary.Kind`.
+    static let calculatorSummary = "calculatorSummary"
     /// The keys that open the terminal window in any app.
     static let terminalShortcut = "terminalShortcut"
     /// As a part of the screen.

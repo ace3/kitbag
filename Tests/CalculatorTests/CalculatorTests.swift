@@ -51,8 +51,8 @@ private func answer(_ text: String) -> String { answers(text).last! }
         ("1.500.000", "1,500,000"), ("1.500.000,25", "1,500,000.25"), ("483,25", "483.25"), ("0,0087 * 1000", "8.7"), ("31407,518 + 1", "31,408.518"), ("65,000", "65,000"), ("1,50", "1.5"),
         ("Call 2 people", "2"), ("anna 200000", "200,000"), ("chicken satay 42,000", "42,000"), ("Paid 900 rupiah", "900"), ("day 28 − 1.2 left", "26.8"), ("1. first idea", "1"),
         ("foo + 1", "1"), ("12 apples * 3", "36"), ("fish - chips 12", "12"), ("Issue 5 XY-1", "5"), ("250gr = 3x 23300", "69,900"),
-        ("999 (for the phone 16)", "999"), ("5 (gross)", "5"), ("(95000 IDR) + (90500 IDR)", "185,500"), ("12 \"inch\" * 2", "24"), ("29958 <-- what is left", "29,958"), ("7 -> 8", "7"),
-        ("meet at 4. then 13:00/14:00", "4"), ("0.5 (see 192.168.0.1)", "0.5"), ("$100 + $20", "120"), ("3 on Monday", "3"), ("5 in the box", "5"),
+        ("999 (for the phone 16)", "999"), ("5 (gross)", "5"), ("(95000 m2) + (90500 m2)", "185,500"), ("12 \"inch\" * 2", "24"), ("29958 <-- what is left", "29,958"), ("7 -> 8", "7"),
+        ("meet at 4. then 13:00/14:00", "4"), ("0.5 (see 192.168.0.1)", "0.5"), ("100 # + 20 #", "120"), ("3 on Monday", "3"), ("5 in the box", "5"),
     ])
     func forgives(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
 
@@ -84,6 +84,63 @@ private func answer(_ text: String) -> String { answers(text).last! }
         #expect(Sheet.line("1/3", written: "to 2 dp") == "1/3 to 2 dp" && Sheet.line("1/3 to 2 dp", written: "to 4 dp") == "1/3 to 4 dp" && Sheet.line("1/3 to 2 dp", written: nil) == "1/3")
         #expect(Sheet.line("cost = 1/3 as sci  // a guess", written: "to 0 dp") == "cost = 1/3 to 0 dp  // a guess" && Sheet.line("5 <-- left", written: "as sci") == "5 as sci <-- left")
         #expect(Sheet.line("", written: "to 2 dp") == "" && Sheet.line("// note", written: "to 2 dp") == "// note")
+    }
+}
+
+@Suite struct Amounts {
+    /// A number keeps what it is a number of.
+    @Test(arguments: [
+        ("350 g", "350 g"), ("350g × 2", "700 g"), ("3 * 1.5kg", "4.5 kg"), ("6 kg / 4", "1.5 kg"), ("1/3 kg", "0.333333 kg"), ("6 kg / 500 g", "12"), ("(1 + 2) kg", "3 kg"), ("5 kg + 3", "8 kg"), ("10 − 2 g", "8 g"),
+        ("350 g + 1 kg", "1,350 g"), ("1 kg + 350 g", "1.35 kg"), ("2 h + 30 min", "2.5 h"), ("sum(1 g, 2 g)", "3 g"), ("round(2.345 kg, 1)", "2.3 kg"), ("max(3 km, 2 km)", "3 km"), ("20% of 50 kg", "10 kg"), ("50 kg + 10%", "55 kg"),
+        ("$100 + $20", "$120.00"), ("$ 100 * 3", "$300.00"), ("$100 / 3", "$33.333333"), ("$100 / $20", "5"), ("$100 / 4 kg", "$25.00"), ("2 kg * $5", "$10.00"), ("$5 − $10", "-$5.00"), ("$1234567.891", "$1,234,567.891"),
+        ("(95000 IDR) + (90500 IDR)", "Rp 185,500.00"), ("Rp50000", "Rp 50,000.00"), ("Rp 1.500.000", "Rp 1,500,000.00"), ("3 x Rp15000", "Rp 45,000.00"), ("5k IDR", "Rp 5,000.00"), ("2 million idr", "Rp 2,000,000.00"),
+        ("0.12 BTC + 0.11 BTC", "₿0.23"), ("₿0.5 * 2", "₿1.00"), ("2 * 3bnb", "6.00 BNB"), ("(10/4)*2 DASH", "5.00 DASH"), ("0.1 eth", "0.10 ETH"), ("12.5 USDC", "12.50 USDC"), ("€5 + €7.5", "€12.50"), ("£3", "£3.00"), ("5 usd", "$5.00"),
+        ("$5.678 rounded", "$6.00"), ("round($5.678, 2)", "$5.68"), ("$5.678 to 1 dp", "$5.7"), ("$50 − 10%", "$45.00"), ("1 kg > 500 g", "true"), ("$5 == 5 USD", "true"),
+    ])
+    func carries(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
+
+    @Test(arguments: [
+        ("2 kg in g", "2,000 g"), ("5 kg to lb", "11.023113 lb"), ("12 oz in g", "340.194278 g"), ("1 mi in km", "1.609344 km"), ("12 inches in cm", "30.48 cm"), ("6 ft to m", "1.8288 m"), ("90 min in h", "1.5 h"),
+        ("3 days in h", "72 h"), ("1 week in days", "7 days"), ("1 h in s", "3,600 s"), ("1.5 GB in MB", "1,500 MB"), ("1 GiB in MiB", "1,024 MiB"), ("500 ml in liters", "0.5 L"), ("2 l in ml", "2,000 ml"), ("2 h 30 min", "2.5 h"), ("5 ft 3 inches in cm", "160.02 cm"), ("1 h 30 min 15 s in s", "5,415 s"), ("2 kg 500 g × 2", "5 kg"), ("5 in kg", "5 kg"), ("(2 kg + 500 g) as g", "2,500 g"),
+    ])
+    func converts(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
+
+    /// A unit's word counts after a number. Anywhere else it is a word like any other.
+    @Test(arguments: [
+        ("5m", "5,000,000"), ("5 m", "5 m"), ("min(3, 4)", "3"), ("2400g = 10", "10"), ("Paid 900 rupiah", "900"), ("3 on Monday", "3"), ("5 in the box", "5"), ("5 in", "5"), ("3 km to", "3 km"), ("5 as $", "5"),
+        ("week 2: got 0.5 bnb back", "0.50 BNB"), ("lunch on the 4th was $12.50", "$12.50"), ("7 kg as percent", "700%"), ("$255 in hex", "0xFF"),
+    ])
+    func readsUnitsWhereTheyFit(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
+
+    @Test(arguments: ["5 kg + 2 m", "5 kg in m", "5 USD + 3 EUR", "10 BTC in IDR", "3 kg > $2"])
+    func explainsWhatCantBe(_ line: String) { #expect(answer(line) == "!") }
+
+    @Test func ratesAreWritten() {
+        // What one is worth is a line of the sheet. It works both ways, and through another currency.
+        #expect(answers("1 COIN = 1.25 USDC\n8 COIN in USDC\n10 USDC to COIN\n4 COIN + 5 USDC\n1 USDC = 16000 IDR\n2 COIN as IDR\nRp 80000 in COIN")
+            == ["1.25 USDC", "10.00 USDC", "8.00 COIN", "8.00 COIN", "Rp 16,000.00", "Rp 40,000.00", "4.00 COIN"])
+        let sheet = Sheet("1 BTC = $50000\n0.5 BTC in USD\n1 BTC = $60000\n0.5 BTC in USD\nfee = 0.001 BTC\n2 − fee\nfee in USD")
+        #expect(sheet.lines.map { $0.value?.text ?? "!" } == ["$50,000.00", "$25,000.00", "$60,000.00", "$30,000.00", "₿0.001", "₿1.999", "$60.00"])
+        // A line that says what one is worth isn't an amount of the sheet.
+        #expect(sheet.lines.map(\.counts) == [false, true, false, true, false, true, true])
+        // Every sheet can use the rates and currencies of the names in Settings.
+        #expect(Sheet("3 COIN in USDC\n2 COIN", shared: Sheet("1 COIN = 2 USDC").shared).lines.map { $0.value?.text ?? "!" } == ["6.00 USDC", "2.00 COIN"])
+        #expect(answer("3 COIN in USDC") == "3.00 USDC" && answer("1 kg = 5 USDC\n2 kg in USDC") == "!")
+    }
+
+    @Test func totalsKeepTheUnit() {
+        #expect(answers("Rent: $500\nFood: $40.50\nsum\n\n350 g\n1 kg\ntotal\naverage") == ["$500.00", "$40.50", "$540.50", "-", "350 g", "1 kg", "1,350 g", "675 g"])
+        let sheet = Sheet("Rent: $500\nFood: $40.50\nnote")
+        #expect(sheet.summary().map { [$0.sum.text, $0.average.text, $0.median.text] } == ["$540.50", "$270.25", "$270.25"] && sheet.summary()?.sum.copyText == "540.5")
+        // A number without a unit is one of the others. Kilograms and dollars don't add up.
+        #expect(Sheet("2 kg\n$3\n4").summary() == nil && Sheet("2 kg\n4").summary()?.sum.text == "6 kg" && answers("2 kg\n$3\nsum\n\n2 kg\n4\nsum").map { $0 == "!" ? $0 : "" + $0 }[2...] == ["!", "-", "2 kg", "4", "6 kg"])
+        #expect(Sheet("1 USD = 16000 IDR\n$2\nRp 16000").summary()?.sum.text == "$3.00")
+    }
+
+    @Test func showsMoneyWithCents() {
+        let value = Sheet("$1234.5").lines[0].value!
+        #expect(value.text(Format(places: 2, groups: false)) == "$1234.50" && value.text(Format(places: 0, groups: true)) == "$1,234.50" && value.copyText == "1234.5")
+        #expect(Sheet("0.5 BTC as sci").lines[0].value?.text == "5e-1" && Sheet("1/3 kg").lines[0].value?.text(Format(places: 2, groups: true)) == "0.33 kg")
     }
 }
 
@@ -134,9 +191,9 @@ private func answer(_ text: String) -> String { answers(text).last! }
         // Not a name's value, a rate, a total of other lines, or a line that a later one uses.
         let sheet = Sheet("Rent: 500\nfee = 20\ntax = 10%\nFood: 40 + fee\nsum\n\n8\nline7 * 2\n1 > 0\nnote")
         #expect(sheet.lines.map(\.counts) == [true, false, false, true, false, false, false, true, false, false])
-        #expect(sheet.summary() == Sheet.Summary(sum: 576, count: 3, average: 192, median: 60))
+        #expect(sheet.summary() == Sheet.Summary(sum: Value(576), count: 3, average: Value(192), median: Value(60)))
         // Of chosen lines, every amount.
-        #expect(sheet.summary(of: 1..<4) == Sheet.Summary(sum: 80, count: 2, average: 40, median: 40) && sheet.summary(of: 5..<6) == nil && sheet.summary(of: 8..<99) == nil)
+        #expect(sheet.summary(of: 1..<4) == Sheet.Summary(sum: Value(80), count: 2, average: Value(40), median: Value(40)) && sheet.summary(of: 5..<6) == nil && sheet.summary(of: 8..<99) == nil)
         #expect(Sheet("note\n10%").summary() == nil)
     }
 
@@ -230,13 +287,13 @@ private func answer(_ text: String) -> String { answers(text).last! }
     @Test func sheetsBecomeText() throws {
         let trip: [(text: String, answer: String?, sign: String?)] = [
             ("# Trip to the coast", nil, nil), ("Hotel: 3 * 120", "360", "\u{E000}"), ("Food: 50", "50", "\u{E001}"), ("\u{E000}+\u{E001}", "410", nil), ("2\u{E000}", "720", nil), ("\u{E000}\u{E001} left", nil, nil),
-            ("\u{E007} * 2", "", nil), ("5 unit", "5000", nil), ("12 USD", "12 USD", nil), ("1 / 3", "0.3333333333333333333", nil), ("7 * 6", "41", nil),
+            ("\u{E007} * 2", "", nil), ("5 unit", "5000", nil), ("12 USD", "12 USD", nil), ("3 × 250 g", "750 g", nil), ("10% + 5%", "15%", nil), ("3 > 2", "true", nil), ("4 kg", "4", nil), ("today + 3 days", "2030-01-04 00:00:00 +0000", nil), ("1 / 3", "0.3333333333333333333", nil), ("7 * 6", "41", nil),
         ]
         let book = try SoulverBook(Self.book([("SV_GENERAL", [trip]), ("Work: a/b", [[("\u{E003}", nil, nil), ("", nil, nil), ("// rent", nil, nil)]]), ("SV_TRASH", [trip, trip])], names: [("unit", "10 ^ 3"), ("", "5")], pinned: true))
         #expect(book.pages.map(\.title) == ["Trip to the coast", "rent"] && book.pages.map(\.folder) == ["", "Work- a-b"] && book.trashed == 2 && book.names == ["unit = 10 ^ 3"])
-        #expect(book.pages[0].text == "# Trip to the coast\nHotel: 3 * 120\nFood: 50\nline2+line3\n2 line2\nline2 line3 left\nline0 * 2\n5 unit\n12 USD\n1 / 3\n7 * 6")
-        // Of the eight lines with an answer in Soulver, the one with a currency and the wrong one differ.
-        #expect("\(book.pages[0].answered) \(book.pages[0].same) \(book.answered) \(book.same)" == "8 6 8 6")
+        #expect(book.pages[0].text == "# Trip to the coast\nHotel: 3 * 120\nFood: 50\nline2+line3\n2 line2\nline2 line3 left\nline0 * 2\n5 unit\n12 USD\n3 × 250 g\n10% + 5%\n3 > 2\n4 kg\ntoday + 3 days\n1 / 3\n7 * 6")
+        // Of the thirteen lines with an answer in Soulver, the one with another unit, the date and the wrong one differ.
+        #expect("\(book.pages[0].answered) \(book.pages[0].same) \(book.answered) \(book.same)" == "13 10 13 10")
         #expect(book.pages[0].isPinned && book.pages[0].edited == Date(timeIntervalSinceReferenceDate: 700_000_000.5) && book.pages[0].made == Date(timeIntervalSinceReferenceDate: 600_000_000))
         #expect(book.pages[1].text == "line0\n\n// rent")
     }

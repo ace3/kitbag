@@ -29,12 +29,19 @@ public struct Sheet: Sendable, Equatable {
         public var value: Value?
     }
 
-    /// What the answers of some lines come to.
+    /// What the answers of some lines come to. In their unit, if they have one that goes for all.
     public struct Summary: Sendable, Equatable {
-        public var sum = Decimal()
-        public var count = 0
-        public var average = Decimal()
-        public var median = Decimal()
+        public var sum: Value
+        public var count: Int
+        public var average: Value
+        public var median: Value
+    }
+
+    /// What every sheet can use: names, and what one currency is worth in another.
+    public struct Shared: Sendable, Equatable {
+        public var names: [String: Value] = [:]
+        public var rates = Rates()
+        public init() {}
     }
 
     public enum Mark: Sendable { case heading, comment, label, name, ignored }
@@ -48,6 +55,14 @@ public struct Sheet: Sendable, Equatable {
     public private(set) var uses: [(range: NSRange, value: Value)] = []
     /// Every name after the last line, with the ones it was given.
     public private(set) var names: [String: Value] = [:]
+    /// The currencies the sheet named and their rates, with the ones it was given.
+    public private(set) var rates = Rates()
+    /// For other sheets to use.
+    public var shared: Shared {
+        var shared = Shared()
+        (shared.names, shared.rates) = (names, rates)
+        return shared
+    }
 
     public static func == (a: Sheet, b: Sheet) -> Bool { a.lines == b.lines && a.references == b.references }
 
@@ -55,7 +70,13 @@ public struct Sheet: Sendable, Equatable {
 
     /// `names` are those from elsewhere, which every line can use.
     public init(_ text: String, names: [String: Value] = [:]) {
-        var scope = Scope(names: names), offset = 0
+        var shared = Shared()
+        shared.names = names
+        self.init(text, shared: shared)
+    }
+
+    public init(_ text: String, shared: Shared) {
+        var scope = Scope(names: shared.names, rates: shared.rates), offset = 0
         // As text views split paragraphs.
         for line in text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" || $0 == "\u{2029}" }) {
             var result = read(String(line), offset, &scope)
@@ -64,18 +85,28 @@ public struct Sheet: Sendable, Equatable {
             offset += line.utf16.count
             if line.endIndex < text.endIndex { offset += text[line.endIndex].utf16.count }
         }
-        self.names = scope.names
+        (names, rates) = (scope.names, scope.rates)
     }
 
-    /// Of the lines that count, or of every amount among `chosen`. `nil` if there is none.
+    /// Of the lines that count, or of every amount among `chosen`. `nil` if there is none, or if their units don't add up.
     public func summary(of chosen: Range<Int>? = nil) -> Summary? {
-        let amounts: [Decimal] = (chosen.map { $0.clamped(to: 0..<lines.count) } ?? 0..<lines.count).compactMap { index in
+        let values: [Value] = (chosen.map { $0.clamped(to: 0..<lines.count) } ?? 0..<lines.count).compactMap { index in
             guard let value = lines[index].value, !value.isPercent, !value.isTruth, chosen != nil || lines[index].counts else { return nil }
-            return value.amount
+            return value
         }
-        guard !amounts.isEmpty else { return nil }
+        guard !values.isEmpty else { return nil }
+        // In the first unit there is. Grams and dollars come to nothing that can be said.
+        let unit = values.lazy.compactMap(\.unit).first
+        var amounts = values.map(\.amount)
+        if let unit {
+            for (index, value) in values.enumerated() {
+                guard let own = value.unit, own != unit else { continue }
+                guard let same = rates.convert(value.amount, from: own, to: unit) else { return nil }
+                amounts[index] = same
+            }
+        }
         let sum = amounts.reduce(0, +)
-        return Summary(sum: sum, count: amounts.count, average: sum / Decimal(amounts.count), median: Functions.median(amounts))
+        return Summary(sum: Value(amount: sum, unit: unit), count: amounts.count, average: Value(amount: sum / Decimal(amounts.count), unit: unit), median: Value(amount: Functions.median(amounts), unit: unit))
     }
 
     private mutating func read(_ line: String, _ start: Int, _ scope: inout Scope) -> Line {
@@ -143,6 +174,8 @@ public struct Sheet: Sendable, Equatable {
             return chosen.isEmpty ? Line() : statement(chosen, label, &scope, canBranch: false)
         }
         var names = label.map { [$0] } ?? [], change: String?, isDeclared = false
+        /// `1 COIN = 1.25 USDC` says what a currency is worth.
+        var priced: (amount: Decimal, word: Token)?
         // 5 + 3 =
         if tokens.last?.isSymbol("=") == true { tokens.removeLast() }
         let signs = tokens.indices.filter { tokens[$0].kind == .symbol && ["=", "+=", "-=", "*=", "/="].contains(tokens[$0].text) }
@@ -155,6 +188,10 @@ public struct Sheet: Sendable, Equatable {
                 names.append(name)
                 isDeclared = true
                 marks.append((NSUnionRange(tokens[0].range, tokens[first - 1].range), .name))
+            } else if first == 2, first == last, tokens[2].text == "=", case .number(let amount, _) = tokens[0].kind, amount > 0, tokens[1].isWord {
+                // Of a currency the calculator knows, or of a word it doesn't know.
+                let word = tokens[1]
+                if scope.rates.unit(word.text).map({ $0.kind == .money }) ?? !Words.known.contains(word.text) { priced = (amount, word) }
             }
             // In a = b = c, the last part is the answer.
             tokens.removeFirst(last + 1)
@@ -172,14 +209,21 @@ public struct Sheet: Sendable, Equatable {
         guard let value = found.value else { return Line(problem: found.problem) }
         (marks, uses) = (marks + found.marks, uses + found.uses)
         for name in names { scope.names[name] = value }
+        if let priced, let unit = value.unit, unit.kind == .money, value.amount > 0 {
+            let own = scope.rates.unit(priced.word.text) ?? Unit(name: priced.word.raw, kind: .money)
+            if own != unit {
+                scope.rates.units[priced.word.text] = own
+                scope.rates.set(priced.amount, own, as: value.amount, unit)
+                isDeclared = true
+                marks.append((NSUnionRange(all[0].range, priced.word.range), .name))
+            }
+        }
         scope.previous = value
         // A rate among amounts isn't one of them.
         let isAmount = !value.isPercent && !value.isTruth && !found.isTotal
         if isAmount {
-            scope.block.sum += value.amount
-            scope.block.count += 1
-            scope.part.sum += value.amount
-            scope.part.count += 1
+            scope.block.add(value, scope.rates)
+            scope.part.add(value, scope.rates)
         }
         if found.isSubtotal { scope.part = .init() }
         return Line(value: value, counts: isAmount && !isDeclared)
@@ -243,7 +287,7 @@ public struct Sheet: Sendable, Equatable {
             return Found(value: value, isTotal: parser.isTotal, isSubtotal: parser.isSubtotal, marks: (names + parser.names).map { ($0, .name) } + (left + parser.ignored).map { ($0, .ignored) },
                          references: filled.references, uses: filled.uses)
         }
-        let known = Self.known(resolved)
+        let known = Self.known(resolved, scope.rates)
         let isClean = known.kept.count == resolved.count
         // "Total so far" is a note, not the total.
         guard isClean || resolved.contains(where: { $0.isNumber || $0.isValue || ($0.isWord && ["true", "false"].contains($0.text)) }), !known.hasUnknownCall else { return Found(references: filled.references) }
@@ -251,14 +295,22 @@ public struct Sheet: Sendable, Equatable {
         do throws(Problem) { return try attempt(known.kept, known.left) } catch { problem = error }
         if !(isClean && problem.isFinal) {
             // Words that have a meaning, but not here: "3 on Monday".
+            func hasUnit(_ index: Int) -> Bool { index < resolved.count && !resolved[index - 1].isWord && Units.unit(at: index, in: resolved, scope.rates) != nil }
             let bare = resolved.enumerated().filter { index, token in
                 !token.isWord && token.kind != .other || (token.isWord && Functions.names.contains(token.text) && index + 1 < resolved.count && resolved[index + 1].isSymbol("("))
+                    || (index > 0 && hasUnit(index)) || Units.sign(at: index, in: resolved) != nil
             }.map(\.element)
             let words = resolved.filter(\.isWord).map(\.range)
             if bare.count < known.kept.count, let found = try? attempt(bare, words) { return found }
             // A name before a number is its label: "rate 0.5".
             let numbers = bare.filter { !$0.isValue }
             if numbers.count < bare.count, let found = try? attempt(numbers, words) { return found }
+            // Of several numbers that don't go together, the one with a unit: "day 3, got 0.5 BNB".
+            let amounts = resolved.indices.filter { resolved[$0].isNumber && (hasUnit($0 + 1) || ($0 > 0 && Units.sign(at: $0 - 1, in: resolved) != nil)) }
+            if !isClean, amounts.count == 1, let index = amounts.first {
+                let part = Array(resolved[(hasUnit(index + 1) ? index : index - 1)...(hasUnit(index + 1) ? index + 1 : index)])
+                if let found = try? attempt(part, words.filter { range in !part.contains { $0.range == range } }) { return found }
+            }
         }
         return Found(problem: isClean && hasValue ? problem.message : nil, references: filled.references)
     }
@@ -309,10 +361,12 @@ public struct Sheet: Sendable, Equatable {
     }
 
     /// Without what the calculator doesn't read: unknown words, signs such as `@`, and comments in parentheses.
-    private static func known(_ tokens: [Token]) -> (kept: [Token], left: [NSRange], hasUnknownCall: Bool) {
+    private static func known(_ tokens: [Token], _ rates: Rates) -> (kept: [Token], left: [NSRange], hasUnknownCall: Bool) {
         func isUnknown(_ index: Int) -> Bool {
             let token = tokens[index]
             guard token.isWord else { return token.kind == .other }
+            // 350 g, $5
+            if Units.unit(at: index, in: tokens, rates) != nil || Units.sign(at: index, in: tokens) != nil { return false }
             if token.isAttached, index > 0, tokens[index - 1].isNumber, Words.shortScales[token.raw] != nil { return false }
             return !Words.known.contains(token.text)
         }

@@ -34,11 +34,11 @@ final class CalculatorModel {
     @ObservationIgnored private var readNumber = 0
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// What the names for every sheet stand for.
-    @ObservationIgnored private var shared: [String: Value]
+    @ObservationIgnored private var shared: Calculation.Shared
 
     init(home: String, defaults: UserDefaults) {
         (self.home, self.defaults) = (home, defaults)
-        shared = Calculation(defaults.string(forKey: SettingKey.calculatorNames) ?? "").names
+        shared = Calculation(defaults.string(forKey: SettingKey.calculatorNames) ?? "").shared
         quick = SheetDraft(defaults.string(forKey: SettingKey.quickCalculation) ?? "", path: nil, names: shared)
         open = quick
         quick.onChange = { [weak self] in self?.saveSoon() }
@@ -53,7 +53,7 @@ final class CalculatorModel {
         }
         set {
             withMutation(keyPath: \.definitions) { defaults.set(newValue, forKey: SettingKey.calculatorNames) }
-            shared = Calculation(newValue).names
+            shared = Calculation(newValue).shared
             (quick.names, open.names) = (shared, shared)
         }
     }
@@ -112,7 +112,7 @@ final class CalculatorModel {
             guard !done.book.pages.isEmpty else { return show(Notice(title: "Nothing to Import", message: "This sheetbook has no sheets.")) }
             pinned += done.pinned
             // Soulver's names for every sheet, unless there is one with that name already.
-            let new = done.book.names.filter { line in Calculation(line).names.keys.contains { shared[$0] == nil } }
+            let new = done.book.names.filter { line in Calculation(line).names.keys.contains { shared.names[$0] == nil } }
             if !new.isEmpty { definitions = (definitions.split(whereSeparator: \.isNewline).map(String.init) + new).joined(separator: "\n") }
             let count = done.book.pages.count, format = Format(places: 0)
             var message = "They are in the folder “\(done.folder)”, with the dates they had in Soulver."
@@ -351,24 +351,24 @@ final class SheetDraft {
     @ObservationIgnored fileprivate private(set) var diskText: String
     @ObservationIgnored fileprivate var onChange: () -> Void = {}
     @ObservationIgnored private var calculating: Task<Void, Never>?
-    /// Names from elsewhere, which every line can use.
-    @ObservationIgnored fileprivate var names: [String: Value] { didSet { if names != oldValue { calculate() } } }
+    /// Names and rates from elsewhere, which every line can use.
+    @ObservationIgnored fileprivate var names: Calculation.Shared { didSet { if names != oldValue { calculate() } } }
 
     var isChanged: Bool { text != diskText }
     var title: String { path.map(TextFolder.title) ?? "Quick calculation" }
 
-    fileprivate init(_ text: String, path: String?, names: [String: Value]) {
-        (self.text, self.path, diskText, self.names, sheet) = (text, path, text, names, Calculation(text, names: names))
+    fileprivate init(_ text: String, path: String?, names: Calculation.Shared) {
+        (self.text, self.path, diskText, self.names, sheet) = (text, path, text, names, Calculation(text, shared: names))
     }
 
     private func calculate() {
         calculating?.cancel()
-        if text.utf16.count < 20_000 { sheet = Calculation(text, names: names); return }
+        if text.utf16.count < 20_000 { sheet = Calculation(text, shared: names); return }
         // Typing in a very long one doesn't wait for the answers.
         calculating = Task { [text, names] in
             try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { return }
-            let new = await Task.detached { Calculation(text, names: names) }.value
+            let new = await Task.detached { Calculation(text, shared: names) }.value
             if !Task.isCancelled { sheet = new }
         }
     }

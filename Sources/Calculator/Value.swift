@@ -33,6 +33,8 @@ public struct Value: Sendable, Equatable {
     var style = Style.number
     /// Asked for on the line, as in `1/3 to 2 dp`.
     var places: Int?
+    /// What it is counted in, as in `350 g`.
+    var unit: Unit?
 
     var isPercent: Bool { style == .percent }
     var isTruth: Bool { style == .truth }
@@ -46,10 +48,16 @@ public struct Value: Sendable, Equatable {
     /// For the clipboard: without separators, and with at least twelve decimals.
     public var copyText: String { copyText(.standard) }
 
-    public func text(_ format: Format) -> String { written(places: places ?? format.places, groups: format.groups, large: format.large) }
-    public func copyText(_ format: Format) -> String { written(places: places ?? max(format.places, 12), groups: false, large: .digits) }
+    public func text(_ format: Format) -> String {
+        let number = written(places: places ?? format.places, groups: format.groups, large: format.large, least: unit?.kind == .money && places == nil ? 2 : 0)
+        return style == .number || style == .scientific ? unit?.written(number) ?? number : number
+    }
 
-    private func written(places: Int, groups: Bool, large: Format.Large) -> String {
+    /// The number alone, also if it has a unit.
+    public func copyText(_ format: Format) -> String { written(places: places ?? max(format.places, 12), groups: false, large: .digits, least: 0) }
+
+    /// `least` decimals are always there, as in $5.00.
+    private func written(places: Int, groups: Bool, large: Format.Large, least: Int) -> String {
         let size = abs(amount), sign = amount < 0 ? "-" : ""
         switch style {
         case .truth: return amount != 0 ? "true" : "false"
@@ -72,8 +80,13 @@ public struct Value: Sendable, Equatable {
         var zeros = 0
         var limit = Decimal(sign: .plus, exponent: -1, significand: 1)
         if size != 0, self.places == nil { while size < limit, zeros < Format.mostPlaces + 8 { limit /= 10; zeros += 1 } }
-        let text = Self.digits(size, places: max(places, zeros + min(places, 6)), groups: groups)
-        return (text == "0" ? "" : sign) + text + end
+        var text = Self.digits(size, places: max(places, zeros + min(places, 6), least), groups: groups)
+        let isZero = text == "0"
+        if least > 0, style == .number {
+            let decimals = text.firstIndex(of: ".").map { text.distance(from: $0, to: text.endIndex) - 1 } ?? 0
+            if decimals < least { text += (decimals == 0 ? "." : "") + String(repeating: "0", count: least - decimals) }
+        }
+        return (isZero ? "" : sign) + text + end
     }
 
     private static func power(_ exponent: Int) -> Decimal { Decimal(sign: .plus, exponent: exponent, significand: 1) }

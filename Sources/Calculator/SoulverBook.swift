@@ -102,8 +102,13 @@ public struct SoulverBook: Sendable {
         for (line, answer) in zip(lines, answers) {
             guard let raw = line.rawResult?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { continue }
             page.answered += 1
-            guard raw.wholeMatch(of: /-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/) != nil, let theirs = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")), let ours = answer.value?.plain else { continue }
-            let gap = abs(ours - theirs)
+            guard let value = answer.value else { continue }
+            if raw == "true" || raw == "false" { if value.isTruth, value.text == raw { page.same += 1 }; continue }
+            // 12, 12 USD and 12%
+            guard let match = raw.wholeMatch(of: /(-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?) ?(%|[A-Za-z]+)?/), let theirs = Decimal(string: String(match.1), locale: Locale(identifier: "en_US_POSIX")) else { continue }
+            let unit = match.2.map(String.init)
+            guard unit == "%" ? value.isPercent : unit?.lowercased() == value.unit?.name.lowercased() else { continue }
+            let gap = abs((unit == "%" ? value.amount : value.plain) - theirs)
             if gap < Decimal(sign: .plus, exponent: -12, significand: 1) || (theirs != 0 && gap / abs(theirs) < Decimal(sign: .plus, exponent: -9, significand: 1)) { page.same += 1 }
         }
         return page

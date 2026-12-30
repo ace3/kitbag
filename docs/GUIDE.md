@@ -374,6 +374,10 @@ The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click a
 | `Hotel: 3 * 120` | A label. `Hotel` stands for the answer further down |
 | `rent = 1,150` | The same, as a name. `rent += 50` changes it from there on |
 | `taxi about 25` | 25. Words the calculator doesn't know are left out and shown in gray |
+| `350 g × 2`, `5 kg + 250 g`, `2 h 30 min` | 700 g, 5.25 kg and 2.5 h. A number keeps its unit |
+| `2 kg in lb`, `90 min in h` | 4.409245 lb and 1.5 h. `to` and `as` work too |
+| `$1,200 + $50`, `Rp 45,000 × 3`, `0.12 BTC + 0.11 BTC` | $1,250.00, Rp 135,000.00 and ₿0.23 |
+| `1 BTC = 60,000 USD` | What a currency is worth, for the lines below it: `0.5 BTC in USD` is $30,000.00 |
 | `prev` | The answer above |
 | `line3 * 2` | Twice the answer of the third line. It is shown as that answer in a small box |
 | `sum`, `average`, `count` | Of the lines above, up to an empty line, a heading or a line of dashes. `total` and `avg` work too |
@@ -399,13 +403,18 @@ The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click a
 - **Totals leave out** percentages and other totals.
 - **Escape finishes a name** that you started to type. Rest the pointer on a name or on a box to see what it stands for.
 - A line without a number is a note. A **?** marks a line that the calculator understood but can't answer, such as `1 / 0`; click it to see why at the bottom.
-- There are no units, currencies or dates. Their words are left out: `450 USD` is 450.
+- **Units** are for weight (`mg`, `g`, `kg`, `oz`, `lb`), length (`mm`, `cm`, `m`, `km`, `inch`, `ft`, `yd`, `mi`), time (`ms`, `s`, `min`, `h`, `day`, `week`), data (`bytes`, `KB` to `TB`, `KiB` to `TiB`) and volume (`ml`, `l`). Their full names work too, as in `3 hours`. A unit counts when it comes straight after a number: `5 m` is 5 meters, and `5m` is still 5 million.
+- **Currencies** are a sign before the number (`$`, `€`, `£`, `¥`, `₹`, `₿`, `Rp`) or a code after it, such as `USD`, `EUR`, `IDR`, `SGD`, `BTC`, `ETH`, `BNB`, `ADA` or `USDC`. Money always shows at least two decimals.
+- **Kitbag doesn't look up what a currency is worth.** Write it on a line, as in `1 USD = 16,000 IDR`. From there on the sheet converts both ways, and through a third currency if it has to. Such a line can also name a currency of your own: `1 COIN = 1.25 USDC`.
+- **Units that don't go together give a ?**, with the reason at the bottom: `5 kg + 2 m`, or two currencies when no line says what one is worth in the other.
+- Copying an answer copies the number without its unit.
+- There are no dates and no time zones.
 
 **Use the answer of another line.** Double-click an answer to put it at the cursor, or press ⌘\\ for the nearest answer above. Only lines above the cursor can be used. In the file it is the word `line` with the line's number, as in `line3`. When you add or remove lines, Kitbag changes the numbers, so each one still points to its line; ⌘Z takes that back together with your edit. If you delete the line it points to, the box shows **?**. In another editor nothing changes the numbers for you.
 
-**The total of a sheet** is at the bottom right. It adds every line with a number, except a name's value such as `fee = 20`, a percentage, a line that is itself a total, and a line that another line uses. Select several lines to see the total of only those. Click it to show the average, the median or the count instead, or to copy it. Press ⌘T to add a line with `total` below the cursor; both shortcuts are also in the menu of a right-click on the text.
+**The total of a sheet** is at the bottom right. It adds every line with a number, except a name's value such as `fee = 20`, a percentage, a line that is itself a total, and a line that another line uses. It is in the unit of the lines; there is no total when their units don't add up, such as grams and dollars. Select several lines to see the total of only those. Click it to show the average, the median or the count instead, or to copy it. Press ⌘T to add a line with `total` below the cursor; both shortcuts are also in the menu of a right-click on the text.
 
-**Names for every sheet.** Under **Settings › Calculator**, write one on each line, as in `unit = 10^3`. Every sheet and the quick calculation can use them. A sheet can give the name another value for itself.
+**Names for every sheet.** Under **Settings › Calculator**, write one on each line, as in `unit = 10^3`. Every sheet and the quick calculation can use them. What a currency is worth can go here too, as in `1 BTC = 60,000 USD`. A sheet can give the name another value for itself.
 
 **Work with lines.** These are also in the menu of a right-click on the text.
 
@@ -428,7 +437,7 @@ The list shows each sheet's name and its first line. Sheets you changed last com
 - Each sheet becomes a text file named after its first line, in the folder it had, with the dates it had.
 - Line references become `line3`, pinned sheets stay pinned, and Soulver's global variables are added to the names for every sheet.
 - Sheets in Soulver's trash are left out.
-- At the end Kitbag tells you how many answers are the same as in Soulver. The others mostly have a unit, a currency or a date, which Kitbag doesn't calculate with.
+- At the end Kitbag tells you how many answers are the same as in Soulver. The others mostly have a date, or a currency that Soulver converted with a rate from the internet.
 
 **Open it over any app.** Set a shortcut under **Settings › Calculator**. It opens a small window with the quick calculation, and closes it again; Escape does too, unless it can finish a name. Kitbag has to be running, so while a shortcut is set it stays in the menu bar when you close its window.
 

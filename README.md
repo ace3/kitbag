@@ -59,7 +59,7 @@ It is free and open source, and needs no account. What you make with it stays in
 ### Snippets and calculator
 
 - **Snippets.** Commands and code as Markdown files in a folder you choose, with tags, search and colors. Put one at the prompt of an open terminal with a click, after filling in the parts that change, or type its abbreviation, in other apps too if you turn that on. Imports from SnippetsLab.
-- **Calculator.** Type sums as notes, with the answer next to each line: names, totals, percentages, rounding, and words it doesn't know left out, as in Soulver. A line can use the answer of another line, and the sheet shows its total. You choose how many decimals answers show, and you can bring your sheets from Soulver 3. Sheets are text files in a folder you choose, and a shortcut opens a small calculator over any app.
+- **Calculator.** Type sums as notes, with the answer next to each line: names, totals, percentages, rounding, units and currencies, and words it doesn't know left out, as in Soulver. A line can use the answer of another line, and the sheet shows its total. You choose how many decimals answers show, and you can bring your sheets from Soulver 3. Sheets are text files in a folder you choose, and a shortcut opens a small calculator over any app.
 
 ## Install
 

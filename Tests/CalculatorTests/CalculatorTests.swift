@@ -210,3 +210,39 @@ private func answer(_ text: String) -> String { answers(text).last! }
         #expect(start.duration(to: .now) < .seconds(15))
     }
 }
+
+@Suite struct FromSoulver {
+    /// A sheetbook as Soulver 3 writes it, with made-up sheets.
+    private static func book(_ folders: [(name: String, sheets: [[(text: String, answer: String?, sign: String?)]])], names: [(String, String)] = [], pinned: Bool = false) throws -> Data {
+        func sheet(_ lines: [(text: String, answer: String?, sign: String?)]) throws -> [String: Any] {
+            let content: [String: Any] = ["version": 4, "localeID": "en_US", "sections": [["lines": lines.map { line in
+                var one: [String: Any] = ["expression": line.text]
+                if let answer = line.answer { (one["rawResult"], one["formattedResult"]) = (answer, answer) }
+                if let sign = line.sign { one["lineReference"] = ["UID": sign] }
+                return one
+            }]]]
+            return ["content": try JSONSerialization.data(withJSONObject: content).base64EncodedString(), "isPinned": pinned, "modificationDate": 700_000_000.5, "creationDate": 600_000_000.0, "uniqueIdentifier": "x"]
+        }
+        let sheets = try folders.map { ["name": $0.name, "sheets": try $0.sheets.map(sheet) + [["uniqueIdentifier": "empty"]]] as [String: Any] }
+        return try JSONSerialization.data(withJSONObject: ["store": ["folders": sheets, "version": 1], "customization": ["globalVariables": names.map { ["name": $0.0, "value": $0.1] }], "metadata": ["FileFormat": "7"]])
+    }
+
+    @Test func sheetsBecomeText() throws {
+        let trip: [(text: String, answer: String?, sign: String?)] = [
+            ("# Trip to the coast", nil, nil), ("Hotel: 3 * 120", "360", "\u{E000}"), ("Food: 50", "50", "\u{E001}"), ("\u{E000}+\u{E001}", "410", nil), ("2\u{E000}", "720", nil), ("\u{E000}\u{E001} left", nil, nil),
+            ("\u{E007} * 2", "", nil), ("5 unit", "5000", nil), ("12 USD", "12 USD", nil), ("1 / 3", "0.3333333333333333333", nil), ("7 * 6", "41", nil),
+        ]
+        let book = try SoulverBook(Self.book([("SV_GENERAL", [trip]), ("Work: a/b", [[("\u{E003}", nil, nil), ("", nil, nil), ("// rent", nil, nil)]]), ("SV_TRASH", [trip, trip])], names: [("unit", "10 ^ 3"), ("", "5")], pinned: true))
+        #expect(book.pages.map(\.title) == ["Trip to the coast", "rent"] && book.pages.map(\.folder) == ["", "Work- a-b"] && book.trashed == 2 && book.names == ["unit = 10 ^ 3"])
+        #expect(book.pages[0].text == "# Trip to the coast\nHotel: 3 * 120\nFood: 50\nline2+line3\n2 line2\nline2 line3 left\nline0 * 2\n5 unit\n12 USD\n1 / 3\n7 * 6")
+        // Of the eight lines with an answer in Soulver, the one with a currency and the wrong one differ.
+        #expect("\(book.pages[0].answered) \(book.pages[0].same) \(book.answered) \(book.same)" == "8 6 8 6")
+        #expect(book.pages[0].isPinned && book.pages[0].edited == Date(timeIntervalSinceReferenceDate: 700_000_000.5) && book.pages[0].made == Date(timeIntervalSinceReferenceDate: 600_000_000))
+        #expect(book.pages[1].text == "line0\n\n// rent")
+    }
+
+    @Test func otherFilesAreRefused() {
+        #expect(throws: SoulverBook.Problem.self) { try SoulverBook(Data("{\"sheets\": []}".utf8)) }
+        #expect(throws: SoulverBook.Problem.self) { try SoulverBook(Data("not a book".utf8)) }
+    }
+}

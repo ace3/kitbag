@@ -407,9 +407,28 @@ The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click a
 
 **Names for every sheet.** Under **Settings › Calculator**, write one on each line, as in `unit = 10^3`. Every sheet and the quick calculation can use them. A sheet can give the name another value for itself.
 
-**How answers look.** Under **Settings › Calculator** choose the most decimals (six at first), whether thousands get commas, and how large numbers are written: all digits, short as `1.7M`, or as `1.7e21`. This only changes how answers look: later lines use every digit, and the app calculates with 38 of them. To show one answer another way, right-click it, or end its line with `to 2 dp`. Copying gives at least twelve decimals, without commas. Square and cube roots are exact; logarithms, sines and other powers are exact to about 15 digits.
+**Work with lines.** These are also in the menu of a right-click on the text.
+
+| Press | To |
+| --- | --- |
+| ⌘\\ | Use the nearest answer above |
+| ⌘T | Add a line with `total` |
+| ⌘/ | Turn the selected lines into comments, or back |
+| ⌃⌘↑ and ⌃⌘↓ | Move the selected lines up or down. Each `line3` keeps pointing to its line |
+| ⌥⇧⌘C | Copy the selected lines, or all of them, each with its answer: `Hotel: 3 * 120 = 360` |
+
+**How answers look.** Under **Settings › Calculator** choose the most decimals (six at first), whether thousands get commas, and how large numbers are written: all digits, short as `1.7M`, or as `1.7e21`. This only changes how answers look: later lines use every digit, and the app calculates with 38 of them. To show one answer another way, right-click it, or end its line with `to 2 dp`. The same page sets the size of the text. To give the answers more or less room, drag the edge between the text and the answers; a double click there lets it go with the window again. Copying gives at least twelve decimals, without commas. Square and cube roots are exact; logarithms, sines and other powers are exact to about 15 digits.
 
 **Keep sheets.** The **Quick calculation** is always there and is kept in the app's settings. To keep more, choose a folder: each sheet is a `.txt` file in it. Changes are saved as you type, and if another app changes the same file meanwhile, both versions are kept. They aren't encrypted. **Save as Sheet…** turns the quick calculation into a file and starts a new one.
+
+The list shows each sheet's name and its first line. Sheets you changed last come first in their folder; the **…** menu at the top right can sort them by name instead. Right-click a sheet and choose **Pin to Top** to keep it above the others.
+
+**Bring your sheets from Soulver 3.** Choose **Import From Soulver 3…** in the **…** menu and pick your sheetbook. If you never moved it, it is in `~/Library/Application Support/app.soulver.mac`; Soulver's backups there work too. Kitbag copies every sheet into a new folder named **Soulver** inside your sheets folder and leaves Soulver's file as it is.
+
+- Each sheet becomes a text file named after its first line, in the folder it had, with the dates it had.
+- Line references become `line3`, pinned sheets stay pinned, and Soulver's global variables are added to the names for every sheet.
+- Sheets in Soulver's trash are left out.
+- At the end Kitbag tells you how many answers are the same as in Soulver. The others mostly have a unit, a currency or a date, which Kitbag doesn't calculate with.
 
 **Open it over any app.** Set a shortcut under **Settings › Calculator**. It opens a small window with the quick calculation, and closes it again; Escape does too, unless it can finish a name. Kitbag has to be running, so while a shortcut is set it stays in the menu bar when you close its window.
 

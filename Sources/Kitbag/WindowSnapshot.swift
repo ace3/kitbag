@@ -35,7 +35,7 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "undo=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "termkey=", "drag=", "bring=", "code=", "connect=", "elsewhere=", "notice=", "tunnel=", "ports=", "overview=", "servers=", "run=", "chosen=", "tunnels="].contains(where: part.hasPrefix) {
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "undo=", "select=", "soulver=", "clip=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "termkey=", "drag=", "bring=", "code=", "connect=", "elsewhere=", "notice=", "tunnel=", "ports=", "overview=", "servers=", "run=", "chosen=", "tunnels="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
@@ -134,6 +134,7 @@ enum WindowSnapshot {
         var value = step.split(separator: "=", maxSplits: 1)[1]
         if step.hasPrefix("wait=") { return }
         // The Edit menu is off while the app isn't in front.
+        if step.hasPrefix("select=") { return (window.firstResponder as? NSText)?.selectAll(nil) ?? () }
         if step.hasPrefix("undo=") { return value == "redo" ? window.firstResponder?.undoManager?.redo() ?? () : window.firstResponder?.undoManager?.undo() ?? () }
         if step.hasPrefix("menu=") {
             let path = value.split(separator: ">").map(String.init)
@@ -190,6 +191,8 @@ enum WindowSnapshot {
         if step.hasPrefix("code=") { snippets.open?.snippet.parts[0].code = String(value); return }
         let calculator = KitbagApp.model.calculator
         if step.hasPrefix("sheets=") { return calculator.use(String(value)) }
+        if step.hasPrefix("soulver=") { return await calculator.importSoulver(URL(fileURLWithPath: String(value))) }
+        if step.hasPrefix("clip=") { return print("  clip: \((SheetTextView.pasteboard.string(forType: .string) ?? "-").replacing("\n", with: " ⏎ "))") }
         if step.hasPrefix("sheet=") { return calculator.select(value == "quick" ? nil : String(value)) }
         if step.hasPrefix("type=") { calculator.open.text = String(value).replacing("|", with: "\n"); return }
         let disk = KitbagApp.model.disk
@@ -282,7 +285,7 @@ enum WindowSnapshot {
             "cmd-shift-d": ("D", 2, [.command, .shift]), "cmd-]": ("]", 30, .command), "cmd-[": ("[", 33, .command), "cmd-t": ("t", 17, .command), "cmd-up": ("\u{F700}", 126, [.command, .function, .numericPad]),
             "pane-left": ("\u{F702}", 123, [.command, .control, .function, .numericPad]), "pane-up": ("\u{F700}", 126, [.command, .control, .function, .numericPad]),
             "cmd-shift-c": ("C", 8, [.command, .shift]), "cmd-d": ("d", 2, .command), "cmd-w": ("w", 13, .command), "tab": ("\t", 48, []), "delete": ("\u{7F}", 51, []), "space": (" ", 49, []),
-            "left": ("\u{F702}", 123, [.function, .numericPad]), "right": ("\u{F703}", 124, [.function, .numericPad]), "cmd-backslash": ("\\", 42, .command), "forward-delete": ("\u{F728}", 117, .function),
+            "left": ("\u{F702}", 123, [.function, .numericPad]), "right": ("\u{F703}", 124, [.function, .numericPad]), "cmd-backslash": ("\\", 42, .command), "cmd-slash": ("/", 44, .command), "line-up": ("\u{F700}", 126, [.command, .control, .function, .numericPad]), "line-down": ("\u{F701}", 125, [.command, .control, .function, .numericPad]), "copy-answers": ("C", 8, [.command, .option, .shift]), "forward-delete": ("\u{F728}", 117, .function),
         ]
         for (characters, code, flags) in named[String(value)].map({ [$0] }) ?? value.map({ (String($0), 0, []) }) {
             if flags.contains(.command) {

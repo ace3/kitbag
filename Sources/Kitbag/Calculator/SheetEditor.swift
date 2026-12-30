@@ -15,6 +15,8 @@ struct SheetEditor: NSViewRepresentable {
     @AppStorage(SettingKey.calculatorPlaces) private var places = 6
     @AppStorage(SettingKey.calculatorGroups) private var groups = true
     @AppStorage(SettingKey.calculatorLarge) private var large = Format.Large.digits
+    @AppStorage(SettingKey.calculatorTextSize) private var size = 14.0
+    @AppStorage(SettingKey.calculatorAnswerWidth) private var answerWidth = 0.0
 
     init(_ draft: SheetDraft, problem: Binding<String?>, chosen: Binding<Range<Int>?> = .constant(nil), focusesOnAppear: Bool = false) {
         (self.draft, text, sheet, _problem, _chosen, self.focusesOnAppear) = (draft, draft.text, draft.sheet, problem, chosen, focusesOnAppear)
@@ -25,8 +27,10 @@ struct SheetEditor: NSViewRepresentable {
         view.delegate = context.coordinator
         view.string = text
         view.format = Format(places: places, groups: groups, large: large)
+        (view.size, view.chosenAnswerWidth) = (size, answerWidth)
         let scroll = SheetScrollView()
         scroll.documentView = view
+        scroll.addSubview(scroll.handle)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -54,7 +58,9 @@ struct SheetEditor: NSViewRepresentable {
             }
         }
         view.format = Format(places: places, groups: groups, large: large)
+        (view.size, view.chosenAnswerWidth) = (size, answerWidth)
         view.show(sheet)
+        scroll.needsLayout = true
         context.coordinator.tellProblem(view)
     }
 
@@ -95,9 +101,66 @@ struct SheetEditor: NSViewRepresentable {
 
 /// A text view doesn't tell VoiceOver about views inside it, so this does.
 private final class SheetScrollView: NSScrollView {
+    let handle = ColumnHandle()
+
     override func accessibilityChildren() -> [Any]? {
         (super.accessibilityChildren() ?? []) + ((documentView as? SheetTextView)?.buttons.filter { !$0.isHidden }.compactMap(\.cell) ?? [])
     }
+
+    /// The handle stays between the text and the answers.
+    override func layout() {
+        super.layout()
+        guard let view = documentView as? SheetTextView else { return }
+        handle.frame = NSRect(x: contentView.frame.minX + view.bounds.width - view.answerWidth - 11, y: 0, width: 10, height: bounds.height)
+        handle.onDrag = { [weak self, weak view] place in
+            guard let self, let view else { return }
+            // 0 goes with the width of the window again.
+            UserDefaults.standard.set(place.map { Double(view.fitting(contentView.frame.minX + view.bounds.width - $0)) } ?? 0, forKey: SettingKey.calculatorAnswerWidth)
+        }
+    }
+}
+
+/// Drag it to give the answers more or less room. A double click lets them go with the window again.
+private final class ColumnHandle: NSView {
+    /// Where the pointer is, in the view around this one. `nil` after a double click.
+    var onDrag: (CGFloat?) -> Void = { _ in }
+    private var isActive = false { didSet { needsDisplay = true } }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    /// A drag here is never one of the window.
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isActive = true }
+    override func mouseExited(with event: NSEvent) { if NSEvent.pressedMouseButtons == 0 { isActive = false } }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { return onDrag(nil) }
+        isActive = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let superview else { return }
+        onDrag(superview.convert(event.locationInWindow, from: nil).x)
+    }
+
+    override func mouseUp(with event: NSEvent) { isActive = bounds.contains(convert(event.locationInWindow, from: nil)) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard isActive else { return }
+        NSColor.separatorColor.setFill()
+        NSRect(x: bounds.midX - 0.5, y: 0, width: 1, height: bounds.height).fill()
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .splitter }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityLabel() -> String? { "Width of the answers" }
 }
 
 final class SheetTextView: NSTextView {
@@ -111,8 +174,24 @@ final class SheetTextView: NSTextView {
     private var renumbering: Renumbering?
     private var isRenumbering = false
     fileprivate private(set) var buttons: [AnswerButton] = []
-    private static let regular = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-    private static let bold = NSFont.monospacedSystemFont(ofSize: 14, weight: .bold)
+    /// Of the text, in points.
+    var size = 14.0 {
+        didSet {
+            guard size != oldValue else { return }
+            (regular, bold) = (.monospacedSystemFont(ofSize: size, weight: .regular), .monospacedSystemFont(ofSize: size, weight: .bold))
+            (font, pills.font) = (regular, .monospacedSystemFont(ofSize: max(size - 1, 9), weight: .medium))
+            show(sheet)
+        }
+    }
+    /// How wide the user made the answers. 0 goes with the width of the view.
+    var chosenAnswerWidth = 0.0 {
+        didSet {
+            guard chosenAnswerWidth != oldValue else { return }
+            setFrameSize(frame.size)
+        }
+    }
+    private var regular = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+    private var bold = NSFont.monospacedSystemFont(ofSize: 14, weight: .bold)
     private static let margin = NSSize(width: 14, height: 14)
 
     convenience init(usingTextLayoutManager: Bool) {
@@ -121,8 +200,8 @@ final class SheetTextView: NSTextView {
         storage.addLayoutManager(manager)
         manager.addTextContainer(container)
         self.init(frame: .zero, textContainer: container)
-        font = Self.regular
-        typingAttributes = [.font: Self.regular, .foregroundColor: NSColor.textColor]
+        font = regular
+        typingAttributes = [.font: regular, .foregroundColor: NSColor.textColor]
         isRichText = false
         allowsUndo = true
         isAutomaticQuoteSubstitutionEnabled = false
@@ -143,7 +222,10 @@ final class SheetTextView: NSTextView {
     }
 
     /// The text ends where the answers begin.
-    private var answerWidth: CGFloat { min(max(bounds.width * 0.4, 90), 380) }
+    var answerWidth: CGFloat { chosenAnswerWidth > 0 ? fitting(chosenAnswerWidth) : min(max(bounds.width * 0.4, 90), 380) }
+
+    /// Room for an answer, and for some text beside it.
+    func fitting(_ width: CGFloat) -> CGFloat { min(max(width, 70), max(bounds.width - 140, 70)) }
 
     override func setFrameSize(_ size: NSSize) {
         // At least the whole visible area, so a click below the text reaches it.
@@ -165,11 +247,11 @@ final class SheetTextView: NSTextView {
         sheet = new
         guard let storage = textStorage else { return }
         let text = storage.string as NSString
-        pills.show(new.references.filter { $0.range.upperBound <= storage.length }.map { PillLayout.Pill(range: $0.range, text: $0.value?.text(format) ?? "?", isBroken: $0.value == nil) })
+        pills.show(new.references.filter { $0.range.upperBound <= storage.length }.map { pills.pill($0.range, $0.value?.text(format) ?? "?", isBroken: $0.value == nil) })
         storage.beginEditing()
         let all = NSRange(location: 0, length: storage.length)
         storage.removeAttribute(.toolTip, range: all)
-        storage.addAttributes([.foregroundColor: NSColor.textColor, .font: Self.regular], range: all)
+        storage.addAttributes([.foregroundColor: NSColor.textColor, .font: regular], range: all)
         for use in new.uses where use.range.upperBound <= storage.length { storage.addAttribute(.toolTip, value: use.value.text(format), range: use.range) }
         for reference in new.references where reference.range.upperBound <= storage.length {
             guard let line = reference.line, new.lines[line].start <= text.length else { continue }
@@ -178,7 +260,7 @@ final class SheetTextView: NSTextView {
         }
         for (range, mark) in sheet.marks where range.upperBound <= storage.length {
             switch mark {
-            case .heading: storage.addAttribute(.font, value: Self.bold, range: range)
+            case .heading: storage.addAttribute(.font, value: bold, range: range)
             case .comment: storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
             case .label: storage.addAttribute(.foregroundColor, value: NSColor.systemTeal, range: range)
             case .name: storage.addAttribute(.foregroundColor, value: NSColor.systemPurple, range: range)
@@ -186,7 +268,7 @@ final class SheetTextView: NSTextView {
             }
         }
         storage.endEditing()
-        typingAttributes = [.font: Self.regular, .foregroundColor: NSColor.textColor]
+        typingAttributes = [.font: regular, .foregroundColor: NSColor.textColor]
         needsLayout = true
     }
 
@@ -232,6 +314,7 @@ final class SheetTextView: NSTextView {
             let button = buttons[used]
             used += 1
             button.isHidden = false
+            if button.font?.pointSize != CGFloat(size) { button.font = .monospacedSystemFont(ofSize: size, weight: .semibold) }
             button.show(line, format)
             button.onProblem = { [weak self] in
                 self?.window?.makeFirstResponder(self)
@@ -251,9 +334,7 @@ final class SheetTextView: NSTextView {
         var range = text.lineRange(for: NSRange(location: start, length: 0))
         while range.length > 0, let last = Unicode.Scalar(text.character(at: range.upperBound - 1)), CharacterSet.newlines.contains(last) { range.length -= 1 }
         let new = Calculation.line(text.substring(with: range), written: phrase)
-        guard new != text.substring(with: range), shouldChangeText(in: range, replacementString: new) else { return }
-        textStorage?.replaceCharacters(in: range, with: new)
-        didChangeText()
+        if new != text.substring(with: range) { replace(range, with: new) }
     }
 
     // MARK: References
@@ -288,10 +369,13 @@ final class SheetTextView: NSTextView {
         return NSRange(location: start, length: end - start)
     }
 
+    /// A change of its own for ⌘Z, not a part of what was typed before or after it.
     private func replace(_ range: NSRange, with new: String) {
+        breakUndoCoalescing()
         guard shouldChangeText(in: range, replacementString: new) else { return }
         textStorage?.replaceCharacters(in: range, with: new)
         didChangeText()
+        breakUndoCoalescing()
     }
 
     /// `line3` goes as a whole.
@@ -376,14 +460,96 @@ final class SheetTextView: NSTextView {
         }
         if flags == .command, key == "\\" { referToLineAbove(); return true }
         if flags == .command, key == "t" { addTotal(); return true }
+        if flags == .command, key == "/" { toggleComment(); return true }
+        if flags == [.command, .control], event.keyCode == 126 || event.keyCode == 125 { moveLines(by: event.keyCode == 126 ? -1 : 1); return true }
+        if flags == [.command, .option, .shift], key == "c" { copyWithAnswers(); return true }
         return super.performKeyEquivalent(with: event)
+    }
+
+    // MARK: Lines
+
+    /// The lines of the selection, counted from 0, and all the lines of the text. `nil` if the text has line ends this can't move.
+    private var chosenBlock: (lines: [String], chosen: Range<Int>)? {
+        guard !string.contains(where: { $0 != "\n" && $0.isNewline }), !hasMarkedText() else { return nil }
+        let range = selectedRange(), text = string as NSString
+        let first = text.substring(to: range.location).count(where: \.isNewline)
+        // A selection that ends at the start of a line doesn't take that line.
+        let inside = text.substring(with: NSRange(location: range.location, length: max(range.length - 1, 0))).count(where: \.isNewline)
+        return (string.components(separatedBy: "\n"), first..<(first + inside + 1))
+    }
+
+    private func start(ofLine index: Int, in lines: [String]) -> Int { lines[..<index].reduce(0) { $0 + ($1 as NSString).length + 1 } }
+
+    /// ⌃⌘↑ and ⌃⌘↓ move the lines of the selection. Every `line3` keeps pointing to its line.
+    private func moveLines(by offset: Int) {
+        guard let (lines, chosen) = chosenBlock, chosen.lowerBound + offset >= 0, chosen.upperBound + offset <= lines.count else { return NSSound.beep() }
+        var new = lines
+        let moved = Array(new[chosen]), selection = selectedRange(), within = selection.location - start(ofLine: chosen.lowerBound, in: lines)
+        new.removeSubrange(chosen)
+        new.insert(contentsOf: moved, at: chosen.lowerBound + offset)
+        var text = new.joined(separator: "\n") as NSString
+        for edit in Renumbering(moving: chosen, by: offset).edits(in: text as String) { text = text.replacingCharacters(in: edit.range, with: edit.text) as NSString }
+        isRenumbering = true
+        replace(NSRange(location: 0, length: (string as NSString).length), with: text as String)
+        isRenumbering = false
+        let place = start(ofLine: chosen.lowerBound + offset, in: (text as String).components(separatedBy: "\n")) + within
+        setSelectedRange(NSRange(location: min(place, text.length), length: min(selection.length, text.length - min(place, text.length))))
+        scrollRangeToVisible(selectedRange())
+    }
+
+    /// ⌘/ turns the lines of the selection into comments, or back.
+    private func toggleComment() {
+        guard let (lines, chosen) = chosenBlock else { return NSSound.beep() }
+        let written = chosen.filter { !lines[$0].allSatisfy(\.isWhitespace) }
+        guard !written.isEmpty else { return }
+        let areComments = written.allSatisfy { lines[$0].drop(while: \.isWhitespace).hasPrefix("//") }
+        var new = lines
+        for index in written {
+            let indent = lines[index].prefix(while: \.isWhitespace), rest = lines[index].dropFirst(indent.count)
+            new[index] = indent + (areComments ? String(rest.dropFirst(2).drop(while: { $0 == " " })) : "// " + rest)
+        }
+        let from = start(ofLine: chosen.lowerBound, in: lines), old = lines[chosen].joined(separator: "\n"), text = new[chosen].joined(separator: "\n")
+        let selection = selectedRange()
+        replace(NSRange(location: from, length: (old as NSString).length), with: text)
+        // One line keeps its cursor, several stay selected.
+        let change = (text as NSString).length - (old as NSString).length
+        setSelectedRange(chosen.count == 1 && selection.length == 0 ? NSRange(location: max(selection.location + change, from), length: 0) : NSRange(location: from, length: (text as NSString).length))
+    }
+
+    /// The lines of the selection, or all of them, each with its answer: `Hotel: 3 * 120 = 360`.
+    @objc private func copyWithAnswers() {
+        let text = string as NSString, selection = selectedRange()
+        let chosen = selection.length > 0 ? line(at: selection.location)...line(at: selection.upperBound - 1) : 0...max(sheet.lines.count - 1, 0)
+        guard !sheet.lines.isEmpty else { return }
+        let result = chosen.map { index -> String in
+            let line = sheet.lines[index]
+            guard line.start <= text.length else { return "" }
+            var range = text.lineRange(for: NSRange(location: line.start, length: 0))
+            while range.length > 0, let last = Unicode.Scalar(text.character(at: range.upperBound - 1)), CharacterSet.newlines.contains(last) { range.length -= 1 }
+            var written = text.substring(with: range) as NSString
+            // An answer in place of each `line3`, from the end so the places stay right.
+            for reference in sheet.references.reversed() where NSLocationInRange(reference.range.location, range) && reference.range.upperBound <= range.upperBound {
+                written = written.replacingCharacters(in: NSRange(location: reference.range.location - range.location, length: reference.range.length), with: reference.value?.text(format) ?? "?") as NSString
+            }
+            // Before a comment, and not after a number that says the same.
+            guard let answer = line.value?.text(format), written.trimmingCharacters(in: .whitespaces) != answer else { return written as String }
+            return Calculation.line(written as String, written: "= \(answer)")
+        }
+        Self.pasteboard.clearContents()
+        Self.pasteboard.setString(result.joined(separator: "\n"), forType: .string)
     }
 
     /// The shortcuts of a sheet, where they can be found.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
         let use = NSMenuItem(title: "Use the Answer Above", action: #selector(useAnswerAbove), keyEquivalent: "\\"), total = NSMenuItem(title: "Add a Total", action: #selector(addTotalLine), keyEquivalent: "t")
-        for (index, item) in [use, total, .separator()].enumerated() {
+        let comment = NSMenuItem(title: "Comment or Uncomment", action: #selector(commentLines), keyEquivalent: "/")
+        let up = NSMenuItem(title: "Move Line Up", action: #selector(moveLineUp), keyEquivalent: "\u{F700}"), down = NSMenuItem(title: "Move Line Down", action: #selector(moveLineDown), keyEquivalent: "\u{F701}")
+        up.keyEquivalentModifierMask = [.command, .control]
+        down.keyEquivalentModifierMask = [.command, .control]
+        let copy = NSMenuItem(title: selectedRange().length > 0 ? "Copy Lines With Answers" : "Copy All With Answers", action: #selector(copyWithAnswers), keyEquivalent: "c")
+        copy.keyEquivalentModifierMask = [.command, .option, .shift]
+        for (index, item) in [use, total, .separator(), comment, up, down, .separator(), copy, .separator()].enumerated() {
             item.target = self
             menu.insertItem(item, at: index)
         }
@@ -392,6 +558,9 @@ final class SheetTextView: NSTextView {
 
     @objc private func useAnswerAbove() { referToLineAbove() }
     @objc private func addTotalLine() { addTotal() }
+    @objc private func commentLines() { toggleComment() }
+    @objc private func moveLineUp() { moveLines(by: -1) }
+    @objc private func moveLineDown() { moveLines(by: 1) }
 
     /// A line that adds up the ones above it, below the line with the cursor.
     private func addTotal() {
@@ -409,11 +578,15 @@ nonisolated final class PillLayout: NSLayoutManager, NSLayoutManagerDelegate {
         var range: NSRange
         var text: String
         var isBroken: Bool
-        var width: CGFloat { ceil((text as NSString).size(withAttributes: [.font: PillLayout.font]).width) + 14 }
+        var width: CGFloat
     }
 
-    /// Never changed.
-    nonisolated(unsafe) static let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .medium)
+    /// Of the answers in the pills. Changing it lays them out again.
+    var font = NSFont.monospacedSystemFont(ofSize: 13, weight: .medium) { didSet { pills = [] } }
+
+    func pill(_ range: NSRange, _ text: String, isBroken: Bool) -> Pill {
+        Pill(range: range, text: text, isBroken: isBroken, width: ceil((text as NSString).size(withAttributes: [.font: font]).width) + 14)
+    }
     /// In the order of the text.
     private(set) var pills: [Pill] = []
 
@@ -472,7 +645,7 @@ nonisolated final class PillLayout: NSLayoutManager, NSLayoutManagerDelegate {
             let color = pill.isBroken ? NSColor.systemOrange : NSColor.controlAccentColor
             color.withAlphaComponent(0.2).setFill()
             NSBezierPath(roundedRect: frame, xRadius: 5, yRadius: 5).fill()
-            let text = pill.text as NSString, attributes: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: pill.isBroken ? NSColor.systemOrange : NSColor.labelColor]
+            let text = pill.text as NSString, attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: pill.isBroken ? NSColor.systemOrange : NSColor.labelColor]
             let size = text.size(withAttributes: attributes)
             text.draw(at: NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2), withAttributes: attributes)
         }

@@ -30,13 +30,29 @@ final class CalculatorModel {
     @ObservationIgnored private var changeNumber = 0
     @ObservationIgnored private var readNumber = 0
     @ObservationIgnored private var saving: Task<Void, Never>?
+    /// What the names for every sheet stand for.
+    @ObservationIgnored private var shared: [String: Value]
 
     init(home: String, defaults: UserDefaults) {
         (self.home, self.defaults) = (home, defaults)
-        quick = SheetDraft(defaults.string(forKey: SettingKey.quickCalculation) ?? "", path: nil)
+        shared = Calculation(defaults.string(forKey: SettingKey.calculatorNames) ?? "").names
+        quick = SheetDraft(defaults.string(forKey: SettingKey.quickCalculation) ?? "", path: nil, names: shared)
         open = quick
         quick.onChange = { [weak self] in self?.saveSoon() }
         if path != nil { phase = .loading }
+    }
+
+    /// Names that every sheet can use, written as the lines of a sheet: `unit = 10^3`.
+    var definitions: String {
+        get {
+            access(keyPath: \.definitions)
+            return defaults.string(forKey: SettingKey.calculatorNames) ?? ""
+        }
+        set {
+            withMutation(keyPath: \.definitions) { defaults.set(newValue, forKey: SettingKey.calculatorNames) }
+            shared = Calculation(newValue).names
+            (quick.names, open.names) = (shared, shared)
+        }
     }
 
     // MARK: Folder
@@ -114,7 +130,7 @@ final class CalculatorModel {
         guard let path, let store else { open = quick; return }
         // Read again: the list may be a moment old.
         guard let text = try? String(contentsOfFile: store.full(path), encoding: .utf8) else { Task { await reload() }; return }
-        open = SheetDraft(text, path: path)
+        open = SheetDraft(text, path: path, names: shared)
         open.onChange = { [weak self] in self?.saveSoon() }
     }
 
@@ -264,20 +280,24 @@ final class SheetDraft {
     @ObservationIgnored fileprivate private(set) var diskText: String
     @ObservationIgnored fileprivate var onChange: () -> Void = {}
     @ObservationIgnored private var calculating: Task<Void, Never>?
+    /// Names from elsewhere, which every line can use.
+    @ObservationIgnored fileprivate var names: [String: Value] { didSet { if names != oldValue { calculate() } } }
 
     var isChanged: Bool { text != diskText }
     var title: String { path.map(TextFolder.title) ?? "Quick calculation" }
 
-    fileprivate init(_ text: String, path: String?) { (self.text, self.path, diskText, sheet) = (text, path, text, Calculation(text)) }
+    fileprivate init(_ text: String, path: String?, names: [String: Value]) {
+        (self.text, self.path, diskText, self.names, sheet) = (text, path, text, names, Calculation(text, names: names))
+    }
 
     private func calculate() {
         calculating?.cancel()
-        if text.utf16.count < 20_000 { sheet = Calculation(text); return }
+        if text.utf16.count < 20_000 { sheet = Calculation(text, names: names); return }
         // Typing in a very long one doesn't wait for the answers.
-        calculating = Task { [text] in
+        calculating = Task { [text, names] in
             try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { return }
-            let new = await Task.detached { Calculation(text) }.value
+            let new = await Task.detached { Calculation(text, names: names) }.value
             if !Task.isCancelled { sheet = new }
         }
     }

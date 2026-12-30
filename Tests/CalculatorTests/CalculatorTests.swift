@@ -111,6 +111,66 @@ private func answer(_ text: String) -> String { answers(text).last! }
         #expect(answers("1\nsum(2, 3)\nsum") == ["1", "5", "6"])
     }
 
+    @Test func aLineCanUseTheAnswerOfAnother() {
+        #expect(answers("Hotel: 3 * 120\nnote\nline1 / 2\nLINE3 + line1 to 1 dp\nline2 + 1\nline9\nline6\nline0 * 2\nabout line1") == ["360", "-", "180", "540", "!", "!", "!", "!", "360"])
+        let text = "5\nline1 * 2 // twice\nline7\n(line2)"
+        let sheet = Sheet(text)
+        #expect(sheet.references.map { "\((text as NSString).substring(with: $0.range)):\($0.line.map(String.init) ?? "-"):\($0.value?.text ?? "-")" } == ["line1:0:5", "line7:-:-", "line2:1:10"])
+        #expect(sheet.lines[2].problem == "Line 7 isn’t above this line." && Sheet("\nline1").lines[1].problem == "Line 1 has no answer." && Sheet("line0").lines[0].problem == "The line it pointed to was deleted.")
+        // A name of the user's wins.
+        #expect(answers("5\nline1 = 7\nline1 + 1") == ["5", "7", "8"] && Sheet("5\nline1 = 7\nline1 + 1").references.isEmpty)
+        #expect(answers("4\nif line1 > 3 then line1 * 2 else 0\nsum") == ["4", "8", "12"])
+    }
+
+    @Test func namesFromElsewhere() {
+        let names = Sheet("unit = 10^3\nrate: 2%\nnot one").names
+        #expect(names.keys.sorted() == ["rate", "unit"])
+        let sheet = Sheet("5 unit\nunit = 7\nunit + 1\n100 * rate", names: names)
+        #expect(sheet.lines.map { $0.value?.text ?? "-" } == ["5,000", "7", "8", "2"])
+        #expect(sheet.uses.map { "\($0.range.location):\($0.value.text)" } == ["2:1,000", "16:7", "31:2%"] && sheet.names["unit"]?.text == "7")
+    }
+
+    @Test func theTotalOfASheet() {
+        // Not a name's value, a rate, a total of other lines, or a line that a later one uses.
+        let sheet = Sheet("Rent: 500\nfee = 20\ntax = 10%\nFood: 40 + fee\nsum\n\n8\nline7 * 2\n1 > 0\nnote")
+        #expect(sheet.lines.map(\.counts) == [true, false, false, true, false, false, false, true, false, false])
+        #expect(sheet.summary() == Sheet.Summary(sum: 576, count: 3, average: 192, median: 60))
+        // Of chosen lines, every amount.
+        #expect(sheet.summary(of: 1..<4) == Sheet.Summary(sum: 80, count: 2, average: 40, median: 40) && sheet.summary(of: 5..<6) == nil && sheet.summary(of: 8..<99) == nil)
+        #expect(Sheet("note\n10%").summary() == nil)
+    }
+
+    @Test(arguments: [
+        // Return at the end of a line, at its start and in its middle.
+        ("1\n2\nline1 + line2 + line3", 1, 0, "\n", "1\n\n2\nline1 + line3 + line4"),
+        ("1\n2\nline1 + line2", 2, 0, "\n", "1\n\n2\nline1 + line3"),
+        ("1\n22\nline1 + line2", 3, 0, "\n", "1\n2\n2\nline1 + line2"),
+        // A line is deleted, with its line break after or before it.
+        ("1\n2\n3\nline1 + line2 + line3", 2, 2, "", "1\n3\nline1 + line0 + line2"),
+        ("1\n2\n3\nline1 + line2 + line3", 1, 2, "", "1\n3\nline1 + line1 + line2"),
+        // Backspace at the start of a line, after an empty one and after a full one.
+        ("1\n\n3\nline1 + line3", 1, 1, "", "1\n3\nline1 + line2"),
+        ("1\n2\n3\nline2 + line3 + line4", 3, 1, "", "1\n23\nline2 + line2 + line3"),
+        // Lines are pasted, and typed over.
+        ("1\nline1\nline2", 0, 0, "7\nline1\n", "7\nline1\n1\nline3\nline4"),
+        ("1\n2\n3\n4\nline1 + line2 + line3 + line4", 2, 4, "9\n", "1\n9\n4\nline1 + line0 + line0 + line3"),
+        ("1\n2\nLine2 + line2x + $line2 + line12", 0, 2, "", "2\nLine1 + line2x + $line2 + line11"),
+    ])
+    func referencesFollowTheirLines(text: String, location: Int, length: Int, new: String, result: String) throws {
+        let changed = (text as NSString).replacingCharacters(in: NSRange(location: location, length: length), with: new)
+        var fixed = changed as NSString
+        for edit in try #require(Renumbering(text, replacing: NSRange(location: location, length: length), with: new)).edits(in: changed) { fixed = fixed.replacingCharacters(in: edit.range, with: edit.text) as NSString }
+        #expect(fixed as String == result)
+    }
+
+    @Test func referencesFollowMovedLines() {
+        #expect(Renumbering("1\n2", replacing: NSRange(location: 0, length: 1), with: "5") == nil && Renumbering("1\n2", replacing: NSRange(location: 0, length: 2), with: "5\n") == nil)
+        // The second and third line move down past the fourth.
+        let move = Renumbering(moving: 1..<3, by: 1)
+        #expect((1...5).map(move.number) == [1, 3, 4, 2, 5] && (1...5).map(Renumbering(moving: 2..<4, by: -2).number) == [3, 4, 1, 2, 5])
+        #expect(move.edits(in: "line2 line4 line5").map(\.text) == ["2", "3"])
+    }
+
     @Test func oneAnswerForEachLine() {
         #expect(answers("1\r\n2\r\r3\n").count == 5 && answers("1\r\n2\r\r3\n") == ["1", "2", "-", "3", "-"])
         #expect(answers("1 + 1 // two\n//\n") == ["2", "-", "-"])
@@ -128,7 +188,7 @@ private func answer(_ text: String) -> String { answers(text).last! }
     /// Whatever is typed, there is an answer or a reason, and never a crash.
     @Test func anythingCanBeTyped() {
         let pieces = ["1", "1,000", "%", "(", ")", "+", "-", "*", "/", "^", "=", "+=", " ", "of", "is", "what", "as", "a", "in", "hex", "sum", "prev", "sqrt(", ",", ":", "//", "#", "x", "k", "0x", ".", "e", "🐈", "mod", "\n",
-                      "to", "nearest", "dp", "rounded", "if", "then", "else", "and", "<", ">", "==", "!", "&", "|", "<<", "\"", "->", "total", "root", "log", "base", "half", "fraction", "true", "2.5", "1.000.000", "3,5", "12:30", "$", "foo", "the"]
+                      "to", "nearest", "dp", "rounded", "if", "then", "else", "and", "<", ">", "==", "!", "&", "|", "<<", "\"", "->", "total", "root", "log", "base", "half", "fraction", "true", "2.5", "1.000.000", "3,5", "12:30", "$", "foo", "line1", "line0", "line2", "the"]
         var seed: UInt64 = 7
         func random() -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int(seed >> 33) }
         for _ in 0..<20_000 {

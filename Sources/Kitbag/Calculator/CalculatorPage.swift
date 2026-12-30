@@ -1,3 +1,4 @@
+import Calculator
 import SwiftUI
 import TextFolders
 
@@ -159,6 +160,7 @@ private struct SheetDetail: View {
     let calculator: CalculatorModel
     let draft: SheetDraft
     @ViewState private var problem: String?
+    @ViewState private var chosen: Range<Int>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -178,9 +180,9 @@ private struct SheetDetail: View {
             .padding(.trailing, 14)
             .padding(.top, 16)
             .padding(.bottom, 4)
-            SheetEditor(draft, problem: $problem, focusesOnAppear: true)
+            SheetEditor(draft, problem: $problem, chosen: $chosen, focusesOnAppear: true)
                 .overlay(alignment: .topLeading) { if draft.text.isEmpty { SheetExample().padding(.leading, 19).padding(.top, 14) } }
-            SheetFooter(problem: problem)
+            SheetFooter(problem: problem, sheet: draft.sheet, chosen: chosen)
             if let problem = draft.problem {
                 Divider()
                 HStack(spacing: 10) {
@@ -225,18 +227,72 @@ struct SheetExample: View {
     }
 }
 
-/// Why the line with the cursor has no answer.
+/// Why the line with the cursor has no answer, and what the answers come to.
 struct SheetFooter: View {
     let problem: String?
+    let sheet: Calculation
+    /// The lines of the selection, if it has more than one.
+    let chosen: Range<Int>?
 
     var body: some View {
-        Text(problem ?? " ")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 19)
-            .padding(.vertical, 8)
+        HStack(spacing: 12) {
+            Text(problem ?? " ")
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let summary = sheet.summary(of: chosen) { SheetSummary(summary: summary, isChosen: chosen != nil) }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 19)
+        .padding(.vertical, 8)
+    }
+}
+
+/// The total of the sheet or of the selected lines. A click chooses the average, median or count instead, or copies it.
+struct SheetSummary: View {
+    enum Kind: String, CaseIterable {
+        case total, average, median, count
+
+        var title: String { rawValue.capitalized }
+
+        func value(of summary: Calculation.Summary) -> Value {
+            switch self {
+            case .total: Value(summary.sum)
+            case .average: Value(summary.average)
+            case .median: Value(summary.median)
+            case .count: Value(Decimal(summary.count))
+            }
+        }
+    }
+
+    let summary: Calculation.Summary
+    let isChosen: Bool
+    @AppStorage(SettingKey.calculatorSummary) private var kind = Kind.total
+    @AppStorage(SettingKey.calculatorPlaces) private var places = 6
+    @AppStorage(SettingKey.calculatorGroups) private var groups = true
+    @AppStorage(SettingKey.calculatorLarge) private var large = Format.Large.digits
+
+    var body: some View {
+        let format = Format(places: places, groups: groups, large: large), shown = kind.value(of: summary)
+        Menu {
+            Picker("Show", selection: $kind) {
+                ForEach(Kind.allCases, id: \.self) { Text("\($0.title): \($0.value(of: summary).text(format))").tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            Button("Copy \(kind.title)") {
+                SheetTextView.pasteboard.clearContents()
+                SheetTextView.pasteboard.setString(shown.copyText(format), forType: .string)
+            }
+        } label: {
+            Text("\(kind.title)\(isChosen ? " of \(summary.count) selected" : ""): ").foregroundStyle(.secondary) + Text(shown.text(format)).monospaced().fontWeight(.semibold).foregroundStyle(.primary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(isChosen ? "Of the selected lines that have a number" : "Of the lines with a number. A name’s value, a rate, a total, and a line that another line uses are left out.")
+        .accessibilityLabel("\(kind.title)\(isChosen ? " of the selected lines" : ""): \(shown.text(format))")
     }
 }

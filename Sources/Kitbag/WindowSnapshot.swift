@@ -35,7 +35,7 @@ enum WindowSnapshot {
             }
             // Clicks only reach the front app.
             if environment["KITBAG_SHOW"]?.contains("click=") == true || environment["KITBAG_SHOW"]?.contains("double=") == true { NSApp.activate(ignoringOtherApps: true) }
-            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "termkey=", "drag=", "bring=", "code=", "connect=", "elsewhere=", "notice=", "tunnel=", "ports=", "overview=", "servers=", "run=", "chosen=", "tunnels="].contains(where: part.hasPrefix) {
+            for part in (environment["KITBAG_SHOW"] ?? "").split(separator: ",") where ["click=", "key=", "press=", "field=", "wait=", "undo=", "names=", "screen=", "import=", "menu=", "choose=", "go=", "pick=", "permit=", "open=", "trash=", "double=", "snippets=", "snippet=", "sheets=", "sheet=", "type=", "hotkey=", "scan=", "into=", "bin=", "termkey=", "drag=", "bring=", "code=", "connect=", "elsewhere=", "notice=", "tunnel=", "ports=", "overview=", "servers=", "run=", "chosen=", "tunnels="].contains(where: part.hasPrefix) {
                 try? await Task.sleep(for: .milliseconds(220))
                 // A comma in a name is written as a semicolon.
                 await act(String(part).replacing(";", with: ","))
@@ -133,6 +133,8 @@ enum WindowSnapshot {
         var step = step
         var value = step.split(separator: "=", maxSplits: 1)[1]
         if step.hasPrefix("wait=") { return }
+        // The Edit menu is off while the app isn't in front.
+        if step.hasPrefix("undo=") { return value == "redo" ? window.firstResponder?.undoManager?.redo() ?? () : window.firstResponder?.undoManager?.undo() ?? () }
         if step.hasPrefix("menu=") {
             let path = value.split(separator: ">").map(String.init)
             guard let menu = NSApp.mainMenu?.item(withTitle: path[0])?.submenu else { return print("  not found: \(value)") }
@@ -280,12 +282,15 @@ enum WindowSnapshot {
             "cmd-shift-d": ("D", 2, [.command, .shift]), "cmd-]": ("]", 30, .command), "cmd-[": ("[", 33, .command), "cmd-t": ("t", 17, .command), "cmd-up": ("\u{F700}", 126, [.command, .function, .numericPad]),
             "pane-left": ("\u{F702}", 123, [.command, .control, .function, .numericPad]), "pane-up": ("\u{F700}", 126, [.command, .control, .function, .numericPad]),
             "cmd-shift-c": ("C", 8, [.command, .shift]), "cmd-d": ("d", 2, .command), "cmd-w": ("w", 13, .command), "tab": ("\t", 48, []), "delete": ("\u{7F}", 51, []), "space": (" ", 49, []),
+            "left": ("\u{F702}", 123, [.function, .numericPad]), "right": ("\u{F703}", 124, [.function, .numericPad]), "cmd-backslash": ("\\", 42, .command), "forward-delete": ("\u{F728}", 117, .function),
         ]
         for (characters, code, flags) in named[String(value)].map({ [$0] }) ?? value.map({ (String($0), 0, []) }) {
             if flags.contains(.command) {
                 // Only macOS fills in the letters the way that menus look for them.
                 let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
                 event?.flags = CGEventFlags(rawValue: UInt64(flags.rawValue))
+                // An app that isn't in front doesn't ask its views about shortcuts.
+                if !NSApp.isActive, let keys = event.flatMap(NSEvent.init(cgEvent:)), (window.firstResponder as? NSView)?.performKeyEquivalent(with: keys) == true { continue }
                 event.flatMap(NSEvent.init(cgEvent:)).map { NSApp.postEvent($0, atStart: false) }
                 continue
             }

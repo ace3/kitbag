@@ -101,14 +101,15 @@ private struct QuickView: View {
     let model: AppModel
     let calculator: CalculatorModel
     @ViewState private var problem: String?
+    @ViewState private var chosen: Range<Int>?
 
     var body: some View {
         let draft = calculator.quick
         VStack(spacing: 0) {
-            SheetEditor(draft, problem: $problem, focusesOnAppear: true)
+            SheetEditor(draft, problem: $problem, chosen: $chosen, focusesOnAppear: true)
                 .overlay(alignment: .topLeading) { if draft.text.isEmpty { SheetExample().padding(.leading, 19).padding(.top, 14) } }
             HStack(spacing: 0) {
-                SheetFooter(problem: problem)
+                SheetFooter(problem: problem, sheet: draft.sheet, chosen: chosen)
                 HStack(spacing: 10) {
                     Button("Clear") { draft.text = "" }.help("Start over")
                     Button("Save as Sheet…") { (NSApp.keyWindow as? CalculatorPanel)?.saveAsSheet() }.help("Keep it as a file (⌘S)")
@@ -128,6 +129,7 @@ private struct QuickView: View {
 /// Settings for the answers and the shortcut.
 struct CalculatorSettings: View {
     let quick: QuickCalculator
+    let calculator: CalculatorModel
     @AppStorage(SettingKey.calculatorPlaces) private var places = 6
     @AppStorage(SettingKey.calculatorGroups) private var groups = true
     @AppStorage(SettingKey.calculatorLarge) private var large = Format.Large.digits
@@ -149,6 +151,21 @@ struct CalculatorSettings: View {
                 LabeledContent("Example") { Text(Calculation("1234567.891 / 7").lines[0].value?.text(format) ?? "").monospaced().foregroundStyle(.secondary) }
             } header: { Text("Answers") } footer: {
                 Text("Only how answers look. Later lines use every digit. To show one answer another way, right-click it, or end its line with “to 2 dp”.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                let names = Calculation(calculator.definitions).names
+                TextEditor(text: Binding { calculator.definitions } set: { calculator.definitions = $0 })
+                    .font(.system(size: 13, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 96)
+                    .accessibilityLabel("Names for every sheet")
+                if !names.isEmpty {
+                    LabeledContent(names.count == 1 ? "1 name" : "\(names.count) names") {
+                        Text(names.keys.sorted().map { "\($0) = \(names[$0]!.text(format))" }.joined(separator: "\n")).monospaced().foregroundStyle(.secondary).multilineTextAlignment(.trailing).lineLimit(6)
+                    }
+                }
+            } header: { Text("Names for every sheet") } footer: {
+                Text("One on each line, as in “unit = 10^3”. A sheet can give a name another value for itself.").font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 LabeledContent("Shortcut") { HotKeyField(shortcut: quick.shortcut) }

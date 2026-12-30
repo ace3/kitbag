@@ -303,9 +303,9 @@ struct SheetSummary: View {
 
         func value(of summary: Calculation.Summary) -> Value {
             switch self {
-            case .total: Value(summary.sum)
-            case .average: Value(summary.average)
-            case .median: Value(summary.median)
+            case .total: summary.sum
+            case .average: summary.average
+            case .median: summary.median
             case .count: Value(Decimal(summary.count))
             }
         }

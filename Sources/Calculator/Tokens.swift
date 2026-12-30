@@ -63,7 +63,12 @@ enum Tokens {
                 while end < characters.count, characters[end].isLetter || characters[end].isNumber || characters[end] == "_" || characters[end] == "’" || characters[end] == "'" { end += 1 }
                 // 3 x160
                 if first == "x" || first == "X", end > at + 1, (at + 1..<end).allSatisfy(isDigit) { end = at + 1 }
+                // Rp50000
+                if first == "r" || first == "R", end > at + 2, characters[at + 1] == "p" || characters[at + 1] == "P", (at + 2..<end).allSatisfy(isDigit) { end = at + 2 }
                 add(.word, String(characters[at..<end]).lowercased().replacing("’", with: "'"), end)
+            } else if "$€£¥₹₿".contains(first), isDigit(at + 1) || (at + 2 < characters.count && (characters[at + 1] == "." || characters[at + 1] == " ") && isDigit(at + 2)) {
+                // $5
+                add(.word, String(first), end)
             } else if let close = quotes[first], let last = characters[(at + 1)...].firstIndex(of: close) {
                 // "a note"
                 add(.other, "\"", last + 1)

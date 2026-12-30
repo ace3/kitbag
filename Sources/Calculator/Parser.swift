@@ -24,7 +24,24 @@ enum Words {
 /// What a line can use from the lines above it.
 struct Scope {
     var names: [String: Value] = [:]
-    struct Total { var sum = Decimal(), count = 0 }
+    /// The currencies the sheet named, and what one is worth in another.
+    var rates = Rates()
+    struct Total {
+        var sum = Decimal(), count = 0
+        /// What the answers in it are counted in: the first unit there is.
+        var unit: Unit?
+        /// The unit of an answer that can't be added to the others.
+        var other: Unit?
+
+        mutating func add(_ value: Value, _ rates: Rates) {
+            var amount = value.amount
+            if let own = unit, let new = value.unit, own != new {
+                if let same = rates.convert(amount, from: new, to: own) { amount = same } else if other == nil { other = new }
+            } else if unit == nil { unit = value.unit }
+            sum += amount
+            count += 1
+        }
+    }
     /// The answers since the last empty line or heading.
     var block = Total()
     /// Those since the last `subtotal`.
@@ -112,7 +129,7 @@ struct Parser {
 
     /// Each level takes some of the stack, so there is an end. A thread that isn't the main one has 512 KB.
     private mutating func enter() throws(Problem) {
-        guard depth < 40, base &- Self.stack() < 200_000 else { throw Self.tooDeep }
+        guard depth < 40, base &- Self.stack() < 300_000 else { throw Self.tooDeep }
         depth += 1
     }
 
@@ -131,6 +148,13 @@ struct Parser {
     private mutating func converted(_ value: Value) throws(Problem) -> Value? {
         let start = at
         if takeWord("in", "to", "as") {
+            // 5 kg in g, 2 COIN to USDC
+            if let unit = Units.unit(at: at, in: tokens, scope.rates), value.style == .number {
+                at += 1
+                guard let own = value.unit, own != unit else { return Value(amount: value.amount, places: value.places, unit: unit) }
+                guard let amount = scope.rates.convert(value.amount, from: own, to: unit) else { throw Self.apart(own, unit) }
+                return try checked(Value(amount: amount, unit: unit))
+            }
             if word() == "a" || word() == "an" { at += 1 }
             if let style = word().flatMap({ Words.styles[$0] }) {
                 at += 1
@@ -211,7 +235,7 @@ struct Parser {
 
     private mutating func weighed(_ value: Value, _ sign: String) throws(Problem) -> Value {
         at += 1
-        let (a, b) = (value.plain, try bits().plain)
+        let (a, b) = (value.plain, try like(value, try bits()).plain)
         return .truth(sign == "<" ? a < b : sign == ">" ? a > b : sign == "<=" ? a <= b : sign == ">=" ? a >= b : (a == b) == (sign == "=="))
     }
 
@@ -348,9 +372,13 @@ struct Parser {
         while true {
             let isPlus = take("+") || takeWord("plus")
             guard isPlus || take("-") || takeWord("minus") else { return value }
-            let right = try product(), sign: Decimal = isPlus ? 1 : -1
+            var right = try product()
+            let sign: Decimal = isPlus ? 1 : -1
             // 200 + 10% is 220, and 30% + 0.4 is 70%.
             if right.isPercent, !value.isPercent { value.amount *= 1 + sign * right.plain } else if value.isPercent, !right.isPercent { value.amount += sign * right.amount * 100 } else {
+                // 350 g + 1 kg is 1,350 g, and 5 + 2 BNB is 7 BNB.
+                right = try like(value, right)
+                value.unit = right.unit
                 let size = max(abs(value.amount), abs(right.amount))
                 value.amount += sign * right.amount
                 // What is left of two numbers that are the same but for their last digits is nothing.
@@ -385,8 +413,11 @@ struct Parser {
                 return try checked(whole)
             }
             if take("*") || takeWord("times", "x") || takeWords("multiplied", "by") { value = multiply(value, try unary()) } else if take("/") || takeWords("divided", "by") {
-                let right = try unary()
-                value = Value(amount: try divide(value.isPercent && !right.isPercent ? value.amount : value.plain, right.plain), style: value.isPercent && !right.isPercent ? .percent : right.isPercent || value.isPercent ? .number : value.style)
+                var right = try unary()
+                // 6 kg / 2 is 3 kg, 1/3 kg is a third of one, 6 kg / 500 g is 12, and $6 / 2 kg is $3.
+                var unit = value.unit ?? right.unit
+                if let own = value.unit, let other = right.unit, let same = scope.rates.convert(right.amount, from: other, to: own) { (right.amount, unit) = (same, nil) }
+                value = Value(amount: try divide(value.isPercent && !right.isPercent ? value.amount : value.plain, right.plain), style: value.isPercent && !right.isPercent ? .percent : right.isPercent || value.isPercent ? .number : value.style, unit: unit)
             } else if takeWord("mod") || take("%") {
                 value = Value(amount: try remainder(value.plain, try unary().plain))
             } else if let kind = word(), ["permutation", "permutations", "combination", "combinations"].contains(kind) {
@@ -401,7 +432,24 @@ struct Parser {
 
     private func multiply(_ a: Value, _ b: Value) -> Value {
         if a.isPercent, b.isPercent { return Value(amount: a.plain * b.plain * 100, style: .percent) }
-        return Value(amount: a.plain * b.plain, style: a.isPercent || b.isPercent ? .number : a.style)
+        // 3 × 350 g is 1,050 g. Of an amount and a price, the price: 2 kg × $5 is $10.
+        let unit = a.unit == nil ? b.unit : b.unit == nil || (a.unit?.kind == .money && b.unit?.kind != .money) ? a.unit : b.unit
+        return Value(amount: a.plain * b.plain, style: a.isPercent || b.isPercent ? .number : a.style, unit: unit)
+    }
+
+    /// `b` in the unit of `a`, if both have one. With the unit of the other one if only one has it.
+    private func like(_ a: Value, _ b: Value) throws(Problem) -> Value {
+        var result = b
+        guard let own = a.unit else { return result }
+        guard let other = b.unit else { result.unit = own; return result }
+        guard let amount = scope.rates.convert(b.amount, from: other, to: own) else { throw Self.apart(other, own) }
+        (result.amount, result.unit) = (amount, own)
+        return result
+    }
+
+    /// Why one unit can't become another.
+    private static func apart(_ own: Unit, _ unit: Unit) -> Problem {
+        Problem(own.kind == .money && unit.kind == .money ? "Nothing says what 1 \(own.name) is in \(unit.name). Write it on a line above: 1 \(own.name) = … \(unit.name)." : "\(own.name) can’t become \(unit.name).", isFinal: true)
     }
 
     private func remainder(_ a: Decimal, _ b: Decimal) throws(Problem) -> Decimal {
@@ -477,9 +525,24 @@ struct Parser {
         if take("(") {
             let value = try logic()
             guard take(")") else { throw Self.noEnd }
-            return value
+            return united(value)
         }
         return try single()
+    }
+
+    /// With the unit that follows: `350 g`, `(2 + 3) kg`, `fee USD`.
+    private mutating func united(_ value: Value) -> Value {
+        guard value.unit == nil, value.style == .number, at < tokens.count, let unit = Units.unit(at: at, in: tokens, scope.rates) else { return value }
+        at += 1
+        var result = value
+        result.unit = unit
+        // 2 h 30 min, 5 ft 3 inches
+        while unit.kind != .money, at + 1 < tokens.count, case .number(let amount, .number) = tokens[at].kind, amount >= 0, let next = Units.unit(at: at + 1, in: tokens, scope.rates), next.kind == unit.kind, next.factor < unit.factor,
+              let more = scope.rates.convert(amount, from: next, to: unit) {
+            result.amount += more
+            at += 2
+        }
+        return result
     }
 
     /// A number, a name, or words that give a value.
@@ -488,15 +551,20 @@ struct Parser {
         switch token.kind {
         case .number(let amount, let style):
             at += 1
-            return Value(amount: try scaled(amount), style: style)
+            return united(Value(amount: try scaled(amount), style: style))
         case .value(let value):
             at += 1
-            return value
+            return united(value)
         case .symbol: throw Problem("Something is missing before “\(token.raw)”.")
         case .other: throw Problem("“\(token.raw)” has no meaning here.")
         case .word: break
         }
         let name = token.text
+        // $5, Rp 50,000
+        if let unit = Units.sign(at: at, in: tokens), case .number(let amount, _) = tokens[at + 1].kind {
+            at += 2
+            return Value(amount: try scaled(amount), unit: unit)
+        }
         if Functions.names.contains(name), at + 1 < tokens.count, tokens[at + 1].isSymbol("(") {
             at += 2
             var values: [Value] = []
@@ -510,7 +578,7 @@ struct Parser {
                 values.append(value)
                 guard take(",") || next?.isSymbol(")") == true else { throw Problem("A ) is missing.") }
             }
-            return try Functions.call(name, values)
+            return united(kept(try Functions.call(name, values), name, values))
         }
         if let value = try worded(name) { return value }
         if name == "prev" || name == "previous" {
@@ -545,7 +613,8 @@ struct Parser {
         case "larger", "greater", "smaller", "lesser", "gcd", "lcm", "total", "sum", "average", "avg", "mean", "median", "count":
             guard word(1) == "of" else { return nil }
             at += 2
-            return try Functions.call(functions[name] ?? name, try list())
+            let values = try list()
+            return kept(try Functions.call(functions[name] ?? name, values), functions[name] ?? name, values)
         case "standard" where word(1) == "deviation" && word(2) == "of":
             at += 3
             return try Functions.call("stdev", try list())
@@ -585,6 +654,16 @@ struct Parser {
         }
     }
 
+    /// What rounds, picks or adds up amounts gives an amount in their unit: `round(2.4 kg)`, `max(3 g, 5 g)`.
+    private func kept(_ result: Value, _ name: String, _ values: [Value]) -> Value {
+        guard ["round", "floor", "ceil", "abs", "int", "min", "max", "sum", "total", "average", "avg", "mean", "median"].contains(name), let unit = values.first?.unit else { return result }
+        let others = name == "round" ? values.prefix(1) : values[...]
+        guard others.allSatisfy({ $0.unit == unit }) else { return result }
+        var result = result
+        result.unit = unit
+        return result
+    }
+
     /// `3, 4, 7 and 9`
     private mutating func list() throws(Problem) -> [Value] {
         var values = [try sum()]
@@ -601,7 +680,8 @@ struct Parser {
         let total = word == "subtotal" ? scope.part : scope.block
         if word == "count" { return Value(amount: Decimal(total.count)) }
         guard total.count > 0 else { throw Problem("There are no numbers above, up to the last empty line.", isFinal: true) }
-        return Value(amount: word == "average" || word == "avg" ? total.sum / Decimal(total.count) : total.sum)
+        if let unit = total.unit, let other = total.other { throw Problem("The lines above are in \(unit.name) and in \(other.name), which don’t add up.", isFinal: true) }
+        return Value(amount: word == "average" || word == "avg" ? total.sum / Decimal(total.count) : total.sum, unit: total.unit)
     }
 
     /// 5k, 2M, 3 million

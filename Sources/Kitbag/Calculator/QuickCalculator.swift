@@ -167,7 +167,7 @@ struct CalculatorSettings: View {
                     }
                 }
             } header: { Text("Names for every sheet") } footer: {
-                Text("One on each line, as in “unit = 10^3”. A sheet can give a name another value for itself.").font(.caption).foregroundStyle(.secondary)
+                Text("One on each line, as in “unit = 10^3”. What a currency is worth goes here too, as in “1 BTC = 60000 USD”. A sheet can give a name another value for itself.").font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 LabeledContent("Shortcut") { HotKeyField(shortcut: quick.shortcut) }

@@ -2,6 +2,7 @@ import AppKit
 import Calculator
 import SSHRuntime
 import TextFolders
+import UniformTypeIdentifiers
 
 typealias Calculation = Calculator.Sheet
 
@@ -15,6 +16,8 @@ final class CalculatorModel {
     private(set) var phase = Phase.noFolder
     /// What the sheets say, by path.
     private(set) var texts: [String: String] = [:]
+    /// When each sheet was last changed, by path.
+    private(set) var dates: [String: Date] = [:]
     private(set) var folders: [String] = []
     private(set) var unreadable: [String] = []
     /// Also in the window of the shortcut.
@@ -55,6 +58,71 @@ final class CalculatorModel {
         }
     }
 
+    /// The sheets that stay at the top of the list, by path.
+    private(set) var pinned: [String] {
+        get {
+            access(keyPath: \.pinned)
+            return defaults.stringArray(forKey: SettingKey.calculatorPinned) ?? []
+        }
+        set { withMutation(keyPath: \.pinned) { defaults.set(newValue, forKey: SettingKey.calculatorPinned) } }
+    }
+
+    func setPinned(_ isPinned: Bool, _ path: String) {
+        pinned.removeAll { $0 == path }
+        if isPinned { pinned.append(path) }
+    }
+
+    // MARK: From Soulver
+
+    /// Asks for a Soulver 3 sheetbook and copies its sheets into a folder of their own.
+    func importSoulver() {
+        guard flush(), path != nil || chooseFolder() else { return }
+        let panel = NSOpenPanel(), soulver = "\(home)/Library/Application Support/app.soulver.mac"
+        panel.message = "Choose your Soulver 3 sheetbook. Its sheets are copied, and Soulver’s file stays as it is."
+        panel.prompt = "Import"
+        panel.allowedContentTypes = [UTType(filenameExtension: "sheetbook") ?? .data]
+        panel.allowsOtherFileTypes = true
+        if FileManager.default.fileExists(atPath: soulver) { panel.directoryURL = URL(fileURLWithPath: soulver) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await importSoulver(url) }
+    }
+
+    func importSoulver(_ url: URL) async {
+        guard let store else { return }
+        changeNumber += 1
+        let result = await Task.detached { () -> Result<(book: SoulverBook, folder: String, pinned: [String]), Error> in
+            Result {
+                let book = try SoulverBook(Data(contentsOf: url))
+                // Never among sheets that are already there.
+                var folder = "Soulver", number = 2, pinned: [String] = []
+                while FileManager.default.fileExists(atPath: store.full(folder)) { (folder, number) = ("Soulver \(number)", number + 1) }
+                for page in book.pages {
+                    let path = try store.add(page.title, in: page.folder.isEmpty ? folder : "\(folder)/\(page.folder)") { _ in page.text }
+                    store.setDates(of: path, made: page.made, edited: page.edited)
+                    if page.isPinned { pinned.append(path) }
+                }
+                return (book, folder, pinned)
+            }
+        }.value
+        await reload()
+        switch result {
+        case .failure(let error):
+            show(Notice(title: "Can’t Import From Soulver", message: error is SoulverBook.Problem ? "This isn’t a Soulver 3 sheetbook." : explain(error)))
+        case .success(let done):
+            guard !done.book.pages.isEmpty else { return show(Notice(title: "Nothing to Import", message: "This sheetbook has no sheets.")) }
+            pinned += done.pinned
+            // Soulver's names for every sheet, unless there is one with that name already.
+            let new = done.book.names.filter { line in Calculation(line).names.keys.contains { shared[$0] == nil } }
+            if !new.isEmpty { definitions = (definitions.split(whereSeparator: \.isNewline).map(String.init) + new).joined(separator: "\n") }
+            let count = done.book.pages.count, format = Format(places: 0)
+            var message = "They are in the folder “\(done.folder)”, with the dates they had in Soulver."
+            if done.book.answered > 0 { message += " \(Value(Decimal(done.book.same)).text(format)) of \(Value(Decimal(done.book.answered)).text(format)) answers are the same as in Soulver." }
+            if done.book.trashed > 0 { message += done.book.trashed == 1 ? " 1 sheet in Soulver’s trash was left out." : " \(done.book.trashed) sheets in Soulver’s trash were left out." }
+            if !new.isEmpty { message += new.count == 1 ? " 1 name for every sheet was added in Settings." : " \(new.count) names for every sheet were added in Settings." }
+            show(Notice(title: count == 1 ? "Imported 1 Sheet From Soulver" : "Imported \(count) Sheets From Soulver", message: message))
+        }
+    }
+
     // MARK: Folder
 
     var path: String? {
@@ -82,7 +150,7 @@ final class CalculatorModel {
 
     func use(_ new: String) {
         withMutation(keyPath: \.path) { defaults.set(new.hasPrefix(home + "/") ? "~" + new.dropFirst(home.count) : new, forKey: SettingKey.sheetFolder) }
-        (open, texts, folders, unreadable) = (quick, [:], [], [])
+        (open, texts, dates, folders, unreadable) = (quick, [:], [:], [], [])
         (watcher, watched, phase) = (nil, [], .loading)
         changeNumber += 1
         Task { await reload() }
@@ -106,6 +174,7 @@ final class CalculatorModel {
         case .success(let new):
             phase = .ready
             if texts != new.texts { texts = new.texts }
+            if dates != new.dates { dates = new.dates }
             if folders != new.folders { folders = new.folders }
             unreadable = new.unreadable
             watch(Set([store.root] + new.folders.map(store.full)))
@@ -161,13 +230,13 @@ final class CalculatorModel {
         do {
             try store.save(open.text, at: path, replacing: open.diskText)
             open.saved(at: path)
-            texts[path] = open.text
+            (texts[path], dates[path]) = (open.text, .now)
         } catch let error as TextFolderError where error == .changed || error == .gone {
             do {
                 let title = TextFolder.title(of: path), text = open.text
                 let new = try store.add(title, in: Self.folder(of: path)) { _ in text }
                 open.saved(at: new)
-                texts[new] = text
+                (texts[new], dates[new]) = (text, .now)
                 show(Notice(title: "“\(title)” Was Changed by Another App", message: error == .gone ? "It was moved or deleted while you were editing it. Your version was saved again." : "Its version was kept. Yours was saved next to it as “\(TextFolder.title(of: new))”."))
                 Task { await reload() }
             } catch { return fail(open, error) }
@@ -200,7 +269,7 @@ final class CalculatorModel {
         changeNumber += 1
         do {
             let new = try store.add(title, in: folder) { _ in text }
-            texts[new] = text
+            (texts[new], dates[new]) = (text, .now)
             select(new)
             Task { await reload() }
             return true
@@ -226,7 +295,8 @@ final class CalculatorModel {
         do {
             // Saving may have moved the open one.
             let new = try store.move(path, title: title, folder: folder)
-            texts[new] = texts.removeValue(forKey: path)
+            (texts[new], dates[new]) = (texts.removeValue(forKey: path), dates.removeValue(forKey: path))
+            if let index = pinned.firstIndex(of: path) { pinned[index] = new }
             if open.path == path { open.path = new }
             Task { await reload() }
             return true
@@ -250,7 +320,8 @@ final class CalculatorModel {
         do {
             try store.trash(path)
             if open.path == path { open = quick }
-            texts[path] = nil
+            (texts[path], dates[path]) = (nil, nil)
+            pinned.removeAll { $0 == path }
         } catch { show(Notice(title: "Can’t Delete “\(TextFolder.title(of: path))”", message: error.localizedDescription)) }
     }
 

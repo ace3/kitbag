@@ -29,6 +29,8 @@ public struct TextFolder: Sendable {
         public var paths: [String] = []
         /// What the files say now, by path.
         public var texts: [String: String] = [:]
+        /// When each file was last changed.
+        public var dates: [String: Date] = [:]
         public var folders: [String] = []
         /// Files and folders that couldn't be read.
         public var unreadable: [String] = []
@@ -52,6 +54,7 @@ public struct TextFolder: Sendable {
                 } else if info.st_mode & S_IFMT == S_IFREG, name.lowercased().hasSuffix("." + kind) {
                     guard info.st_size <= maximumSize, let text = try? String(contentsOfFile: full(path), encoding: .utf8) else { result.unreadable.append(path); continue }
                     result.texts[path] = text
+                    result.dates[path] = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000)
                     result.paths.append(path)
                 }
             }
@@ -118,6 +121,13 @@ public struct TextFolder: Sendable {
         let flags = new.lowercased() == path.lowercased() ? 0 : UInt32(RENAME_EXCL)
         guard renamex_np(full(path), full(new), flags) == 0 else { throw errno == EEXIST ? TextFolderError.exists(new) : CocoaError(.fileWriteUnknown) }
         return new
+    }
+
+    /// Gives a file the dates it had somewhere else.
+    public func setDates(of path: String, made: Date?, edited: Date?) {
+        var dates: [FileAttributeKey: Any] = [:]
+        (dates[.creationDate], dates[.modificationDate]) = (made, edited)
+        if !dates.isEmpty { try? FileManager.default.setAttributes(dates, ofItemAtPath: full(path)) }
     }
 
     public func trash(_ path: String) throws { try FileManager.default.trashItem(at: URL(fileURLWithPath: full(path)), resultingItemURL: nil) }

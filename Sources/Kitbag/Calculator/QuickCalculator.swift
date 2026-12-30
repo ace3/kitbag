@@ -133,11 +133,13 @@ struct CalculatorSettings: View {
     @AppStorage(SettingKey.calculatorPlaces) private var places = 6
     @AppStorage(SettingKey.calculatorGroups) private var groups = true
     @AppStorage(SettingKey.calculatorLarge) private var large = Format.Large.digits
+    @AppStorage(SettingKey.calculatorTextSize) private var size = 14.0
 
     var body: some View {
         let format = Format(places: places, groups: groups, large: large)
         Form {
             Section {
+                Stepper("Text size: \(Int(size))", value: $size, in: 10...32, step: 1)
                 Picker("Decimals", selection: $places) {
                     ForEach([0, 1, 2, 3, 4, 6, 8, 10, 12, 15], id: \.self) { Text("Up to \($0)").tag($0) }
                     Text("All").tag(Format.mostPlaces)

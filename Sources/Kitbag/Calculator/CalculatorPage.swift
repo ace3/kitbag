@@ -23,10 +23,16 @@ struct CalculatorPage: View {
     }
 }
 
+/// How the sheets of a folder follow each other in the list.
+enum SheetOrder: String {
+    case edited, name
+}
+
 /// Filters and adds, in the page's top bar.
 struct CalculatorButtons: View {
     @Bindable var model: AppModel
     @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingKey.calculatorOrder) private var order = SheetOrder.edited
 
     var body: some View {
         let calculator = model.calculator
@@ -43,12 +49,21 @@ struct CalculatorButtons: View {
         Menu {
             if calculator.phase == .ready { Button("Show Folder in Finder") { calculator.reveal(nil) } }
             Button(calculator.path == nil ? "Choose Folder for Sheets…" : "Choose Another Folder…") { calculator.chooseFolder() }
+            Button("Import From Soulver 3…") { calculator.importSoulver() }
+            if calculator.phase == .ready {
+                Divider()
+                Picker("Sort Sheets", selection: $order) {
+                    Text("By Last Change").tag(SheetOrder.edited)
+                    Text("By Name").tag(SheetOrder.name)
+                }
+                .pickerStyle(.inline)
+            }
             Divider()
             Button("Open Calculator Window") { model.quickCalculator.show() }
             Button("Shortcut…") { openSettings() }
         } label: { Label("Calculator", systemImage: "ellipsis").labelStyle(.iconOnly) }
             .glassMenu(circle: true)
-            .help("Folder, window and shortcut")
+            .help("Folder, import, order, window and shortcut")
     }
 }
 
@@ -57,13 +72,34 @@ struct CalculatorButtons: View {
 private struct SheetList: View {
     let model: AppModel
     let calculator: CalculatorModel
+    @AppStorage(SettingKey.calculatorOrder) private var order = SheetOrder.edited
 
-    private var sections: [(folder: String, paths: [String])] {
+    /// The pinned sheets first, then each folder.
+    private var sections: [(id: String, title: String, paths: [String])] {
         let words = model.filter.split(separator: " ")
-        let found = calculator.texts.filter { path, text in words.allSatisfy { path.localizedCaseInsensitiveContains($0) || text.localizedCaseInsensitiveContains($0) } }.keys
-        return Dictionary(grouping: found, by: CalculatorModel.folder)
+        let found = Set(calculator.texts.filter { path, text in words.allSatisfy { path.localizedCaseInsensitiveContains($0) || text.localizedCaseInsensitiveContains($0) } }.keys)
+        let pinned = calculator.pinned.filter(found.contains), dates = calculator.dates
+        func isBefore(_ a: String, _ b: String) -> Bool {
+            if order == .edited, let first = dates[a], let second = dates[b], first != second { return first > second }
+            return TextFolder.title(of: a).localizedStandardCompare(TextFolder.title(of: b)) == .orderedAscending
+        }
+        let folders = Dictionary(grouping: found.subtracting(pinned), by: CalculatorModel.folder)
             .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
-            .map { ($0.key, $0.value.sorted { TextFolder.title(of: $0).localizedStandardCompare(TextFolder.title(of: $1)) == .orderedAscending }) }
+            .map { (id: "in:" + $0.key, title: $0.key.isEmpty ? "Sheets" : $0.key.replacing("/", with: " › "), paths: $0.value.sorted(by: isBefore)) }
+        return (pinned.isEmpty ? [] : [(id: "pinned", title: "Pinned", paths: pinned)]) + folders
+    }
+
+    /// The first line that says more than the title does.
+    private static func preview(_ text: String, title: String) -> String {
+        var rest = text[...], tries = 0
+        while !rest.isEmpty, tries < 8 {
+            let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+            let line = rest[..<end].prefix(120).trimmingCharacters(in: CharacterSet(charactersIn: "#/").union(.whitespaces))
+            if !line.isEmpty, line.caseInsensitiveCompare(title) != .orderedSame { return line }
+            rest = end < rest.endIndex ? rest[rest.index(after: end)...] : rest[end...]
+            tries += 1
+        }
+        return ""
     }
 
     var body: some View {
@@ -72,9 +108,9 @@ private struct SheetList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     row(calculator.quick.title, nil).padding(.top, 10)
-                    ForEach(sections, id: \.folder) { section in
+                    ForEach(sections, id: \.id) { section in
                         HStack(spacing: 6) {
-                            Text(section.folder.isEmpty ? "Sheets" : section.folder.replacing("/", with: " › ")).font(.callout.weight(.semibold)).truncationMode(.head).accessibilityAddTraits(.isHeader)
+                            Text(section.title).font(.callout.weight(.semibold)).truncationMode(.head).accessibilityAddTraits(.isHeader)
                             Text("\(section.paths.count)").font(.callout).foregroundStyle(.secondary)
                         }
                         .lineLimit(1)
@@ -117,8 +153,13 @@ private struct SheetList: View {
 
     private func row(_ title: String, _ path: String?) -> some View {
         let isSelected = calculator.open.path == path
+        // What is being typed, for the open one.
+        let preview = Self.preview(isSelected ? calculator.open.text : path.flatMap { calculator.texts[$0] } ?? calculator.quick.text, title: title)
         return Button { calculator.select(path) } label: {
-            Text(title)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                if !preview.isEmpty { Text(preview).font(.caption).foregroundStyle(.secondary) }
+            }
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -128,6 +169,7 @@ private struct SheetList: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(path.flatMap { calculator.dates[$0] }.map { "Changed \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
     }
 }
 
@@ -137,7 +179,8 @@ private struct SheetActions: View {
     let path: String
 
     var body: some View {
-        let folder = CalculatorModel.folder(of: path)
+        let folder = CalculatorModel.folder(of: path), isPinned = calculator.pinned.contains(path)
+        Button(isPinned ? "Unpin" : "Pin to Top") { calculator.setPinned(!isPinned, path) }
         Menu("Move to Folder") {
             if !folder.isEmpty { Button("Top Level") { calculator.move(path, folder: "") } }
             ForEach(calculator.folders.filter { $0 != folder }, id: \.self) { other in Button(other) { calculator.move(path, folder: other) } }
@@ -218,9 +261,11 @@ struct KeepButton: View {
 
 /// Shown until something is typed.
 struct SheetExample: View {
+    @AppStorage(SettingKey.calculatorTextSize) private var size = 14.0
+
     var body: some View {
         Text("Rent: 1,200\nFood: 45 * 7\ntaxi about 25\ntax = 11%\nsum + tax")
-            .font(.system(size: 14, design: .monospaced))
+            .font(.system(size: size, design: .monospaced))
             .foregroundStyle(.tertiary)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

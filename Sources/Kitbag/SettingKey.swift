@@ -50,6 +50,14 @@ enum SettingKey {
     static let calculatorGroups = "calculatorGroups"
     /// How large answers are written. See `Format.Large`.
     static let calculatorLarge = "calculatorLarge"
+    /// The paths of the sheets that stay at the top of the list.
+    static let calculatorPinned = "calculatorPinned"
+    /// The order of the sheets in the list. See `SheetOrder`.
+    static let calculatorOrder = "calculatorOrder"
+    /// The size of the text of a sheet, in points.
+    static let calculatorTextSize = "calculatorTextSize"
+    /// How wide the answers of a sheet are, in points. 0 goes with the width of the window.
+    static let calculatorAnswerWidth = "calculatorAnswerWidth"
     /// Names that every sheet can use, as the lines of a sheet.
     static let calculatorNames = "calculatorNames"
     /// What the footer of a sheet shows of its answers. See `SheetSummary.Kind`.
@@ -92,6 +100,7 @@ enum SettingKey {
             terminalWindowHides: true,
             calculatorPlaces: 6,
             calculatorGroups: true,
+            calculatorTextSize: 14.0,
             // Resume would photograph the window after every change; `MainWindowSetup` saves the frame instead.
             "ApplePersistenceIgnoreState": true,
         ])

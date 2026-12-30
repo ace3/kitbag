@@ -10,6 +10,9 @@ struct SheetEditor: NSViewRepresentable {
     /// Why the line with the cursor has no answer.
     @Binding var problem: String?
     var focusesOnAppear = false
+    @AppStorage(SettingKey.calculatorPlaces) private var places = 6
+    @AppStorage(SettingKey.calculatorGroups) private var groups = true
+    @AppStorage(SettingKey.calculatorLarge) private var large = Format.Large.digits
 
     init(_ draft: SheetDraft, problem: Binding<String?>, focusesOnAppear: Bool = false) {
         (self.draft, text, sheet, _problem, self.focusesOnAppear) = (draft, draft.text, draft.sheet, problem, focusesOnAppear)
@@ -19,6 +22,7 @@ struct SheetEditor: NSViewRepresentable {
         let view = SheetTextView(usingTextLayoutManager: false)
         view.delegate = context.coordinator
         view.string = text
+        view.format = Format(places: places, groups: groups, large: large)
         let scroll = SheetScrollView()
         scroll.documentView = view
         scroll.drawsBackground = false
@@ -47,6 +51,7 @@ struct SheetEditor: NSViewRepresentable {
                 view.didChangeText()
             }
         }
+        view.format = Format(places: places, groups: groups, large: large)
         view.show(sheet)
         context.coordinator.tellProblem(view)
     }
@@ -91,6 +96,8 @@ final class SheetTextView: NSTextView {
     /// Tests use another one, to leave the user's clipboard alone.
     static var pasteboard = NSPasteboard.general
     private var sheet = Calculation("")
+    /// How the answers are written.
+    var format = Format.standard { didSet { if format != oldValue { needsLayout = true } } }
     fileprivate private(set) var buttons: [AnswerButton] = []
     private static let regular = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
     private static let bold = NSFont.monospacedSystemFont(ofSize: 14, weight: .bold)
@@ -123,7 +130,7 @@ final class SheetTextView: NSTextView {
     }
 
     /// The text ends where the answers begin.
-    private var answerWidth: CGFloat { min(max(bounds.width * 0.36, 90), 260) }
+    private var answerWidth: CGFloat { min(max(bounds.width * 0.4, 90), 380) }
 
     override func setFrameSize(_ size: NSSize) {
         // At least the whole visible area, so a click below the text reaches it.
@@ -153,6 +160,7 @@ final class SheetTextView: NSTextView {
             case .comment: storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
             case .label: storage.addAttribute(.foregroundColor, value: NSColor.systemTeal, range: range)
             case .name: storage.addAttribute(.foregroundColor, value: NSColor.systemPurple, range: range)
+            case .ignored: storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
             }
         }
         storage.endEditing()
@@ -194,14 +202,27 @@ final class SheetTextView: NSTextView {
             let button = buttons[used]
             used += 1
             button.isHidden = false
-            button.show(line)
+            button.show(line, format)
             button.onProblem = { [weak self] in
                 self?.window?.makeFirstResponder(self)
                 self?.setSelectedRange(NSRange(location: line.start, length: 0))
             }
+            button.onWrite = { [weak self] in self?.write($0, at: line.start) }
             button.frame = NSRect(x: bounds.width - answerWidth, y: frame.minY + origin.y, width: answerWidth - Self.margin.width, height: frame.height)
         }
         for button in buttons[used...] { button.isHidden = true }
+    }
+
+    /// Puts `to 2 dp` or the like at the end of a line, as if it were typed. `nil` takes it away.
+    private func write(_ phrase: String?, at start: Int) {
+        let text = string as NSString
+        guard start <= text.length else { return }
+        var range = text.lineRange(for: NSRange(location: start, length: 0))
+        while range.length > 0, let last = Unicode.Scalar(text.character(at: range.upperBound - 1)), CharacterSet.newlines.contains(last) { range.length -= 1 }
+        let new = Calculation.line(text.substring(with: range), written: phrase)
+        guard new != text.substring(with: range), shouldChangeText(in: range, replacementString: new) else { return }
+        textStorage?.replaceCharacters(in: range, with: new)
+        didChangeText()
     }
 
     // MARK: Keys
@@ -211,7 +232,7 @@ final class SheetTextView: NSTextView {
         if window?.firstResponder === self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "c" {
             let index = currentIndex
             guard let value = currentLine?.value else { NSSound.beep(); return true }
-            AnswerButton.copy(value)
+            AnswerButton.copy(value, format)
             buttons.first { !$0.isHidden && $0.line?.start == sheet.lines[index].start }?.flash()
             return true
         }
@@ -222,7 +243,10 @@ final class SheetTextView: NSTextView {
 /// An answer that a click copies, or a sign that the line has none.
 private final class AnswerButton: NSButton {
     private(set) var line: Calculation.Line?
+    private var format = Format.standard
     var onProblem: () -> Void = {}
+    /// Writes how to show the answer into its line.
+    var onWrite: (String?) -> Void = { _ in }
     private var flashing: Task<Void, Never>?
 
     init() {
@@ -238,15 +262,15 @@ private final class AnswerButton: NSButton {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ new: Calculation.Line) {
-        guard line != new || title.isEmpty else { return }
+    func show(_ new: Calculation.Line, _ format: Format) {
+        guard line != new || self.format != format || title.isEmpty else { return }
         flashing?.cancel()
-        line = new
+        (line, self.format) = (new, format)
         if let value = new.value {
-            title = value.text
+            title = value.text(format)
             contentTintColor = .labelColor
-            toolTip = "Copy \(value.copyText)"
-            cell?.setAccessibilityLabel("Answer: \(value.text)")
+            toolTip = "Copy \(value.copyText(format))"
+            cell?.setAccessibilityLabel("Answer: \(title)")
         } else {
             title = "?"
             contentTintColor = .tertiaryLabelColor
@@ -255,10 +279,30 @@ private final class AnswerButton: NSButton {
         }
     }
 
-    static func copy(_ value: Value) {
+    static func copy(_ value: Value, _ format: Format) {
         SheetTextView.pasteboard.clearContents()
-        SheetTextView.pasteboard.setString(value.copyText, forType: .string)
+        SheetTextView.pasteboard.setString(value.copyText(format), forType: .string)
     }
+
+    /// A right click chooses how this one answer is written.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard line?.value != nil else { return nil }
+        let menu = NSMenu()
+        func add(_ title: String, _ phrase: String?) {
+            let item = NSMenuItem(title: title, action: #selector(write), keyEquivalent: "")
+            (item.target, item.representedObject) = (self, phrase)
+            menu.addItem(item)
+        }
+        menu.addItem(withTitle: "Copy", action: #selector(press), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        for places in [0, 1, 2, 3, 4, 6, 8] { add(places == 1 ? "1 Decimal" : "\(places) Decimals", "to \(places) dp") }
+        menu.addItem(.separator())
+        add("Scientific", "as sci")
+        add("As in Settings", nil)
+        return menu
+    }
+
+    @objc private func write(_ item: NSMenuItem) { onWrite(item.representedObject as? String) }
 
     func flash() {
         flashing?.cancel()
@@ -268,13 +312,13 @@ private final class AnswerButton: NSButton {
             try? await Task.sleep(for: .milliseconds(800))
             guard !Task.isCancelled, let self, let line else { return }
             title = ""
-            show(line)
+            show(line, format)
         }
     }
 
     @objc private func press() {
         guard let value = line?.value else { return onProblem() }
-        Self.copy(value)
+        Self.copy(value, format)
         flash()
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import Calculator
 import SwiftUI
 
 /// The small window over every app, and the shortcut that opens it.
@@ -124,12 +125,31 @@ private struct QuickView: View {
     }
 }
 
-/// Settings for the shortcut.
+/// Settings for the answers and the shortcut.
 struct CalculatorSettings: View {
     let quick: QuickCalculator
+    @AppStorage(SettingKey.calculatorPlaces) private var places = 6
+    @AppStorage(SettingKey.calculatorGroups) private var groups = true
+    @AppStorage(SettingKey.calculatorLarge) private var large = Format.Large.digits
 
     var body: some View {
+        let format = Format(places: places, groups: groups, large: large)
         Form {
+            Section {
+                Picker("Decimals", selection: $places) {
+                    ForEach([0, 1, 2, 3, 4, 6, 8, 10, 12, 15], id: \.self) { Text("Up to \($0)").tag($0) }
+                    Text("All").tag(Format.mostPlaces)
+                }
+                Toggle("Commas between thousands", isOn: $groups)
+                Picker("Large numbers", selection: $large) {
+                    Text("All digits").tag(Format.Large.digits)
+                    Text("Short, as 1.7M").tag(Format.Large.symbols)
+                    Text("Scientific from 21 digits, as 1.7e21").tag(Format.Large.scientific)
+                }
+                LabeledContent("Example") { Text(Calculation("1234567.891 / 7").lines[0].value?.text(format) ?? "").monospaced().foregroundStyle(.secondary) }
+            } header: { Text("Answers") } footer: {
+                Text("Only how answers look. Later lines use every digit. To show one answer another way, right-click it, or end its line with “to 2 dp”.").font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 LabeledContent("Shortcut") { HotKeyField(shortcut: quick.shortcut) }
                 if let problem = quick.shortcut.problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }

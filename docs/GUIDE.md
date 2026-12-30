@@ -369,24 +369,37 @@ The **Calculator** page (⌥⌘C) is a notepad that works out each line. Click a
 
 | Type | To get |
 | --- | --- |
-| `45 * 7 + 1,200` | Also `(`, `)`, `^` for powers and `mod` for remainders |
-| `5k`, `3 million` | 5,000 and 3,000,000 |
+| `45 * 7 + 1,200` | Also `(`, `)`, `^` for powers and `mod` for remainders. In words too: `3 plus 4 times 2`, `1,000 divided by 200` |
+| `5k`, `2M`, `3 million` | 5,000, 2,000,000 and 3,000,000. Also `B` and `T`, `billion` and `trillion` |
 | `Hotel: 3 * 120` | A label. `Hotel` stands for the answer further down |
 | `rent = 1,150` | The same, as a name. `rent += 50` changes it from there on |
+| `taxi about 25` | 25. Words the calculator doesn't know are left out and shown in gray |
 | `prev` | The answer above |
-| `sum`, `average`, `count` | Of the lines above, up to an empty line or a heading. `total` and `avg` work too |
+| `sum`, `average`, `count` | Of the lines above, up to an empty line, a heading or a line of dashes. `total` and `avg` work too |
 | `subtotal` | The lines since the last `subtotal` |
+| `total of 3, 4 and 9` | Of the numbers on the line. Also `average of`, `median of`, `count of`, `standard deviation of`, `larger of`, `smaller of` |
 | `200 + 10%`, `10% off 200` | 220 and 180 |
-| `20 as % of 80`, `20 is 25% of what` | 25% and 80 |
-| `sqrt(2)`, `round(2.345, 2)` | Also `abs`, `floor`, `ceil`, `min`, `max`, `ln`, `log`, `exp`, `sin`, `cos`, `tan`. Angles are in radians |
-| `255 in hex`, `0xFF in decimal` | Also `binary` and `octal` |
-| `# Trip`, `// a guess` | A heading, and a comment |
+| `20 as % of 80`, `20 is 25% of what` | 25% and 80. Also `50 to 75 is what %`, `180 is what % off 200`, `2/3 of 600` |
+| `2/10 as fraction`, `20/5 as multiplier` | 1/5 and 4x |
+| `1/3 to 2 dp`, `5.5 rounded up` | 0.33 and 6. Also `rounded down`, `37 to nearest 10`, `1234567 as sci` |
+| `sqrt(2)`, `round(2.345, 2)` | Also `cbrt`, `abs`, `floor`, `ceil`, `min`, `max`, `ln`, `log`, `log2`, `exp`, `fact`, `gcd`, `lcm`, and `5!` |
+| `sin(pi)`, `sin(90 degrees)`, `sind(90)` | Angles are in radians unless you say degrees. Also `cos`, `tan`, `asin`, `acos`, `atan` and `sinh` to `atanh` |
+| `square root of 81`, `root 5 of 100`, `log 20 base 4` | The same in words. Also `half of 175`, `midpoint between 150 and 300`, `clamp 26 between 5 and 25` |
+| `6 is to 60 as 8 is to what` | 80 |
+| `255 in hex`, `0xFF to decimal` | Also `binary` and `octal`, and `&`, `\|`, `xor`, `<<`, `>>` |
+| `3 > 2`, `a >= 1 and a < 5` | true or false. Also `==`, `!=` and `or` |
+| `if price > 30 then fee = 20% else fee = 5%` | Gives the name one of two values |
+| `# Trip`, `// a guess`, `---` | A heading, a comment, and a line that divides |
+| `5 "a note" + 3`, `999 (for the phone)`, `7 <-- checked` | Notes inside a line: in quotes, in parentheses that start with a word, and after an arrow |
 
-- **Commas separate thousands, and a dot starts the decimals,** whatever your Mac's region is: `1,234.50`.
+- **Commas separate thousands, and a dot starts the decimals,** whatever your Mac's region is: `1,234.50`. A comma that can't separate thousands is a decimal comma, so `483,25` is 483.25. `1.500.000` is one and a half million.
+- **Loose typing is forgiven.** `20 + 400 +` is 420, `(1 + 2` is 3, and in `total = 3 * 4 = 12` the last part is the answer and the first part its name.
+- **Names** can have several words, digits, `_` and `-`: `monthly rent`, `eth-usd`, `2400g`. A name you give wins over a word with a meaning, such as `total` or `x`.
 - **Totals leave out** percentages and other totals.
-- A line of plain words is a note. A **?** marks a line that looks like a calculation but has no answer; click it to see why at the bottom.
-- Answers show up to six decimals. The app calculates with 38 digits, and copies up to twelve decimals. Roots, logarithms and other functions are exact to about 15 digits.
-- There are no units, currencies or dates.
+- A line without a number is a note. A **?** marks a line that the calculator understood but can't answer, such as `1 / 0`; click it to see why at the bottom.
+- There are no units, currencies or dates. Their words are left out: `450 USD` is 450.
+
+**How answers look.** Under **Settings › Calculator** choose the most decimals (six at first), whether thousands get commas, and how large numbers are written: all digits, short as `1.7M`, or as `1.7e21`. This only changes how answers look: later lines use every digit, and the app calculates with 38 of them. To show one answer another way, right-click it, or end its line with `to 2 dp`. Copying gives at least twelve decimals, without commas. Square and cube roots are exact; logarithms, sines and other powers are exact to about 15 digits.
 
 **Keep sheets.** The **Quick calculation** is always there and is kept in the app's settings. To keep more, choose a folder: each sheet is a `.txt` file in it. Changes are saved as you type, and if another app changes the same file meanwhile, both versions are kept. They aren't encrypted. **Save as Sheet…** turns the quick calculation into a file and starts a new one.
 

@@ -10,26 +10,81 @@ private func answer(_ text: String) -> String { answers(text).last! }
     @Test(arguments: [
         ("1 + 2 * 3", "7"), ("(1 + 2) * 3", "9"), ("2^3^2", "512"), ("-2^2", "-4"), ("2 ** -1", "0.5"), ("10 / 4", "2.5"), ("7 − 2 × 3 ÷ 2", "4"),
         ("0.1 + 0.2", "0.3"), ("1/3", "0.333333"), ("1/3*3", "1"), ("2/3", "0.666667"), ("1,234.5 + 1", "1,235.5"), ("1_000_000 * 3", "3,000,000"), ("19.99 * 3", "59.97"),
-        ("17 mod 5", "2"), ("-17 mod 5", "-2"), ("5k + 2M", "2,005,000"), ("3 million / 2", "1,500,000"), ("1.5e3", "1,500"), (".5 + 1.", "1.5"),
-        ("2(3 + 4)", "14"), ("2 pi", "6.283185"), ("(1+1)(2+2)", "8"), ("3 x 4", "12"), ("3 plus 4 times 2 minus 1", "10"), ("5 + 3 =", "8"), ("--5", "5"),
+        ("17 mod 5", "2"), ("-17 mod 5", "-2"), ("10 % 3", "1"), ("10%3", "1"), ("5k + 2M", "2,005,000"), ("3 million / 2", "1,500,000"), ("2B + 1T", "1,002,000,000,000"), ("1.5e3", "1,500"), (".5 + 1.", "1.5"),
+        ("2(3 + 4)", "14"), ("2 pi", "6.283185"), ("(1+1)(2+2)", "8"), ("3 x 4", "12"), ("3 x4", "12"), ("3 plus 4 times 2 minus 1", "10"), ("5 + 3 =", "8"), ("--5", "5"),
+        ("1000 divided by 200", "5"), ("3 multiplied by 4", "12"), ("3 to the power of 2", "9"), ("remainder of 21 divided by 5", "1"),
         ("sqrt(16) + max(1,2, 3)", "7"), ("round(2.345, 2)", "2.35"), ("round(-2.5)", "-3"), ("floor(-1.5)", "-2"), ("ceil(1.2)", "2"), ("log(1000)", "3"), ("ln(e)", "1"), ("abs(-3)", "3"),
         ("average(1, 2, 6)", "3"), ("2^0.5", "1.414214"), ("0xFF + 1", "0x100"), ("255 in hex", "0xFF"), ("0b1010 in decimal", "10"), ("5 in binary", "0b101"), ("-0.0000001", "-0.0000001"),
-        ("0.00012345678", "0.000123457"), ("10^21", "1e21"), ("2^100", "1.267650600e30".replacingOccurrences(of: "600e", with: "6e")), ("123456789012345678", "123,456,789,012,345,678"), ("0 * -1", "0"),
+        ("0x2F1A to decimal", "12,058"), ("0b101101 as base 8", "0o55"), ("hex(99)", "0x63"), ("bin(0x73)", "0b1110011"), ("int(0o55)", "45"), ("0xF0 & 0x3C", "0x30"), ("1 << 4", "16"), ("12 xor 5", "9"), ("6 | 1", "7"),
+        ("0.00012345678", "0.000123457"), ("10^21", "1,000,000,000,000,000,000,000"), ("2^100", "1,267,650,600,228,229,401,496,703,205,376"), ("123456789012345678", "123,456,789,012,345,678"), ("0 * -1", "0"),
+        ("cbrt(343)", "7"), ("square root of 81", "9"), ("cube root of 27", "3"), ("√16 + 1", "5"), ("root 5 of 100", "2.511886"), ("log2(8)", "3"), ("log 20 base 4", "2.160964"), ("81 is 9 to what power", "2"),
+        ("5!", "120"), ("fact(5)", "120"), ("sind(30)", "0.5"), ("sin(90 degrees)", "1"), ("asind(0.5)", "30"), ("cos(pi)", "-1"), ("sin(pi)", "0"), ("tau / pi", "2"), ("phi", "1.618034"),
+        ("total of 3, 4, 7 and 9", "23"), ("average of 36, 42, 19 and 81", "44.5"), ("count of 1, 2, 3, 4, 5", "5"), ("median of 10, 20 and 30", "20"), ("standard deviation of 20, 30 and 40", "10"),
+        ("larger of 100 and 200", "200"), ("lesser of 5 and 10", "5"), ("half of 175", "87.5"), ("midpoint between 150 and 300", "225"), ("gcd of 20 and 30", "10"), ("lcm of 5 and 8", "40"),
+        ("10 permutation 3", "720"), ("3 combinations of 25", "2,300"), ("clamp 26 between 5 and 25", "25"), ("clamp 4 from 5 to 25", "5"),
+        ("6 is to 60 as 8 is to what", "80"), ("5 is to 10 as what is to 80", "40"),
+        ("3 > 2", "true"), ("3 <= 2", "false"), ("2 == 2 and 3 != 3", "false"), ("1 > 2 || 2 > 1", "true"), ("true if 2 > 1", "true"), ("false unless 1 > 2", "false"),
     ])
     func calculates(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
 
     @Test(arguments: [
         ("200 + 10%", "220"), ("200 - 10%", "180"), ("200 * 10%", "20"), ("10% of 200", "20"), ("10% off 200", "180"), ("10% on 200", "220"), ("100 + 10% of 50", "105"), ("10% of 50 + 3", "8"),
         ("20 as a % of 80", "25%"), ("20 as % of 80", "25%"), ("20 is 25% of what", "80"), ("25% of what is 20", "80"), ("20 is what % of 80", "25%"), ("5% + 6%", "11%"), ("50% * 50%", "25%"),
-        ("10% / 2", "5%"), ("5 / 10%", "50"), ("0.25 as %", "25%"), ("10 percent of 50", "5"), ("(10 + 5)% of 200", "30"), ("50%^2", "0.25"),
+        ("10% / 2", "5%"), ("5 / 10%", "50"), ("0.25 as %", "25%"), ("10 percent of 50", "5"), ("(10 + 5)% of 200", "30"), ("50%^2", "0.25"), ("10 % of 50", "5"),
+        ("180 is 10% off what", "200"), ("220 is 10% on what", "200"), ("180 is what % off 200", "10%"), ("180 is what % on 150", "20%"), ("50 to 75 is what %", "50%"), ("40 to 90 as %", "125%"),
+        ("3/20 is what %", "15%"), ("3 in 20 is what %", "15%"), ("2/5 as percent", "40%"), ("30% + 0.4", "70%"), ("100% + 2 + 30%", "330%"), ("20% as dec", "0.2"), ("20% as number", "0.2"),
+        ("2/3 of 600", "400"), ("50 is 1/5 of what", "250"), ("2/10 as fraction", "1/5"), ("50% as fraction", "1/2"), ("0.75 as fraction", "3/4"),
+        ("20/5 as multiplier", "4x"), ("50 as x of 5", "10x"), ("2 as multiplier on 1", "1x"), ("1 as x off 2", "0.5x"), ("50 to 75 is what x", "1.5x"), ("20 to 40 as x", "2x"),
     ])
     func percentages(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
 
-    @Test(arguments: ["1 / 0", "5 +", "(1 + 2", "1 + 2)", "1.500.000", "1,50", "12,34,567", "10 % 3", "sqrt(-1)", "foo + 1", "10^400", "9^9^9", "sum", "prev", "2 = 3", "of = 3", "x += 1", "round(1,234.5)", "sqrt()", "1.5 in hex", "5 = 5 = 5", "0^-1", "exp(1000)", "0xZZ + 1", "0xFFFFFFFFFFFFFFFFFF"])
+    @Test(arguments: [
+        ("1/3 to 2 dp", "0.33"), ("pi to 5 digits", "3.14159"), ("2/3 to 0 dp", "1"), ("1.5 to 3 decimals", "1.5"), ("5.5 rounded", "6"), ("5.5 rounded down", "5"), ("5.2 rounded up", "6"),
+        ("37 to nearest 10", "40"), ("2,100 to nearest thousand", "2,000"), ("490 rounded to nearest hundred", "500"), ("21 rounded up to nearest 5", "25"), ("17 rounded down to nearest 3", "15"),
+        ("1234567 as sci", "1.234567e6"), ("0.00012 as scientific", "1.2e-4"), ("12.5% to 0 dp", "13%"),
+    ])
+    func rounds(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
+
+    /// What is easy to guess is forgiven, and words the calculator doesn't know are left out.
+    @Test(arguments: [
+        ("5 +", "5"), ("(1 + 2", "3"), ("1 + 2)", "3"), ("20 + 400 +", "420"), ("45.5 * ", "45.5"), ("2 = 3", "3"), ("5 = 5 = 5", "5"), ("9900/1000 = 9.9", "9.9"),
+        ("1.500.000", "1,500,000"), ("1.500.000,25", "1,500,000.25"), ("483,25", "483.25"), ("0,0087 * 1000", "8.7"), ("31407,518 + 1", "31,408.518"), ("65,000", "65,000"), ("1,50", "1.5"),
+        ("Call 2 people", "2"), ("anna 200000", "200,000"), ("chicken satay 42,000", "42,000"), ("Paid 900 rupiah", "900"), ("day 28 − 1.2 left", "26.8"), ("1. first idea", "1"),
+        ("foo + 1", "1"), ("12 apples * 3", "36"), ("fish - chips 12", "12"), ("Issue 5 XY-1", "5"), ("250gr = 3x 23300", "69,900"),
+        ("999 (for the phone 16)", "999"), ("5 (gross)", "5"), ("(95000 IDR) + (90500 IDR)", "185,500"), ("12 \"inch\" * 2", "24"), ("29958 <-- what is left", "29,958"), ("7 -> 8", "7"),
+        ("meet at 4. then 13:00/14:00", "4"), ("0.5 (see 192.168.0.1)", "0.5"), ("$100 + $20", "120"), ("3 on Monday", "3"), ("5 in the box", "5"),
+    ])
+    func forgives(_ line: String, _ expected: String) { #expect(answer(line) == expected) }
+
+    @Test(arguments: ["1 / 0", "12,34,567", "sqrt(-1)", "10^400", "9^9^9", "sum", "prev", "x += 1", "round(1,234.5)", "sqrt()", "1.5 in hex", "0^-1", "exp(1000)", "5 5", "2 + * 3", "fact(2.5)", "1 << 80", "3 and 4", "tan(90 degrees)"])
     func explains(_ line: String) { #expect(answer(line) == "!") }
 
-    @Test(arguments: ["", "   ", "Buy milk", "Call 2 people", "https://example.com/a", "# 1 + 1", "// 1 + 1", "Rent:", "🐈 cats", "Note: ask Anna", "¿"])
+    @Test(arguments: [
+        "", "   ", "Buy milk", "https://example.com/a", "# 1 + 1", "// 1 + 1", "Rent:", "🐈 cats", "Note: ask Anna", "¿", "---", "− − −", "=====", "Total so far", "the average of it all",
+        "0x1234567890abcdef1234567890ABCDEF12345678", "at 15:00", "192.168.0.1", "price(3) * 2", "x =", "(see the notes)", "decision = keep (not now)", "return a.mul(b).div(c);", "0xFFFFFFFFFFFFFFFFFF",
+    ])
     func notesStayNotes(_ line: String) { #expect(answer(line) == "-") }
+
+    @Test func writesAnswersAsAsked() {
+        let third = Sheet("1234567 / 3").lines[0].value!, small = Sheet("0.000004424357094407").lines[0].value!, large = Sheet("4 * 10^21 + 59").lines[0].value!
+        #expect(third.text(Format(places: 15, groups: false)) == "411522.333333333333333" && third.text(Format(places: 2)) == "411,522.33" && third.text(Format(places: 0)) == "411,522")
+        #expect(third.text(Format(places: Format.mostPlaces, groups: false)).hasPrefix("411522.33333333333333333333") && third.copyText(Format(places: 2)) == "411522.333333333333")
+        // As many decimals as asked, and a very small number keeps six of its digits.
+        #expect(small.text(Format(places: 15)) == "0.000004424357094" && small.text == "0.00000442436" && small.text(Format(places: 2)) == "0.0000044" && small.text(Format(places: 0)) == "0")
+        #expect(large.text(Format(groups: false)) == "4000000000000000000059" && large.text(Format(large: .scientific)) == "4e21" && large.text(Format(large: .symbols)) == "4,000,000,000T")
+        #expect(Sheet("1.7M").lines[0].value!.text(Format(large: .symbols)) == "1.7M" && Sheet("300000").lines[0].value!.text(Format(large: .symbols)) == "300k" && Sheet("99999").lines[0].value!.text(Format(large: .symbols)) == "99,999")
+        // What the line asks for wins.
+        #expect(Sheet("1/3 to 4 dp").lines[0].value!.text(Format(places: 1)) == "0.3333" && Sheet("1/3 to 4 dp").lines[0].value!.copyText == "0.3333")
+        #expect(Sheet("10^40").lines[0].value!.text == "1e40" && Sheet("1/10^30").lines[0].value!.text == "1e-30")
+        // What is left of two numbers that are the same but for their last digits.
+        #expect(answers("a = 1.374826\nb = a / 3 * 3\nb - a").last == "0")
+    }
+
+    @Test func rewritesHowALineIsShown() {
+        #expect(Sheet.line("1/3", written: "to 2 dp") == "1/3 to 2 dp" && Sheet.line("1/3 to 2 dp", written: "to 4 dp") == "1/3 to 4 dp" && Sheet.line("1/3 to 2 dp", written: nil) == "1/3")
+        #expect(Sheet.line("cost = 1/3 as sci  // a guess", written: "to 0 dp") == "cost = 1/3 to 0 dp  // a guess" && Sheet.line("5 <-- left", written: "as sci") == "5 as sci <-- left")
+        #expect(Sheet.line("", written: "to 2 dp") == "" && Sheet.line("// note", written: "to 2 dp") == "// note")
+    }
 }
 
 @Suite struct Lines {
@@ -38,7 +93,12 @@ private func answer(_ text: String) -> String { answers(text).last! }
             == ["20", "500", "1,020", "22", "22", "5", "0.5", "7", "8"])
         // A name wins over a word with a meaning of its own.
         #expect(answers("total = 50\nx = 3\n2 x\nx * 2\ntotal + 1\ne = 1\ne\na = 4\na + 1\nk = 2\n5 k") == ["50", "3", "6", "6", "51", "1", "1", "4", "5", "2", "10"])
-        #expect(answers("a + 1\na = 1") == ["!", "1"])
+        // A name counts from its line on. Before that it is a word like any other.
+        #expect(answers("a + 1\na = 1") == ["1", "1"])
+        #expect(answers("$eth = 1600\n2 * $eth\neth-usd = 7\neth-usd * 2\n2400g = 10\n2400g * 3\npercent = 30\n(percent / 100) * 50\nplus = 5\nminus = 2\nplus - minus") == ["1,600", "3,200", "7", "14", "10", "30", "30", "15", "5", "2", "3"])
+        // The first part of a = b = c names it, and the last part is its answer.
+        #expect(answers("z = (70/200) * 48 = 16.8\nz + 1\nrate 0.5\nrate = 2\nrate 0.5") == ["16.8", "17.8", "0.5", "2", "0.5"])
+        #expect(answers("price = 45\nif price > 30 then fee = 20% else fee = 5%\nprice * fee\nif price > 99 then fee = 1\nfee\nif fee then 1") == ["45", "20%", "9", "-", "20%", "!"])
         #expect(answers("tax = 11%\n200 + tax\nprev * 2") == ["11%", "222", "444"])
         #expect(answers("a’b = 2\na'b + 1\nprijs größe = 3\nPRIJS GRÖSSE") .prefix(3) == ["2", "3", "3"])
     }
@@ -61,11 +121,14 @@ private func answer(_ text: String) -> String { answers(text).last! }
         let text = "# 🐈 é\r\nCafé 🐈: 5 // x\nrent = 3\nrent * 2\nsum"
         let found = Sheet(text).marks.map { "\($0.mark):\((text as NSString).substring(with: $0.range))" }
         #expect(found == ["heading:# 🐈 é", "comment:// x", "label:Café 🐈:", "name:rent", "name:rent", "name:sum"])
+        let loose = "monthly rent = 5\nabout 2 monthly rent \"or so\" -> soon\n---"
+        #expect(Sheet(loose).marks.map { "\($0.mark):\((loose as NSString).substring(with: $0.range))" } == ["name:monthly rent", "comment:-> soon", "comment:\"or so\"", "name:monthly rent", "ignored:about", "comment:---"])
     }
 
     /// Whatever is typed, there is an answer or a reason, and never a crash.
     @Test func anythingCanBeTyped() {
-        let pieces = ["1", "1,000", "%", "(", ")", "+", "-", "*", "/", "^", "=", "+=", " ", "of", "is", "what", "as", "a", "in", "hex", "sum", "prev", "sqrt(", ",", ":", "//", "#", "x", "k", "0x", ".", "e", "🐈", "mod", "\n"]
+        let pieces = ["1", "1,000", "%", "(", ")", "+", "-", "*", "/", "^", "=", "+=", " ", "of", "is", "what", "as", "a", "in", "hex", "sum", "prev", "sqrt(", ",", ":", "//", "#", "x", "k", "0x", ".", "e", "🐈", "mod", "\n",
+                      "to", "nearest", "dp", "rounded", "if", "then", "else", "and", "<", ">", "==", "!", "&", "|", "<<", "\"", "->", "total", "root", "log", "base", "half", "fraction", "true", "2.5", "1.000.000", "3,5", "12:30", "$", "foo", "the"]
         var seed: UInt64 = 7
         func random() -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int(seed >> 33) }
         for _ in 0..<20_000 {

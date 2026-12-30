@@ -44,6 +44,12 @@ enum SettingKey {
     static let quickCalculation = "quickCalculation"
     /// The keys that open the calculator window in any app. See `HotKey.saved`.
     static let calculatorShortcut = "calculatorShortcut"
+    /// The most decimals of an answer.
+    static let calculatorPlaces = "calculatorPlaces"
+    /// Whether answers have commas, as in 1,234,567.
+    static let calculatorGroups = "calculatorGroups"
+    /// How large answers are written. See `Format.Large`.
+    static let calculatorLarge = "calculatorLarge"
     /// The keys that open the terminal window in any app.
     static let terminalShortcut = "terminalShortcut"
     /// As a part of the screen.
@@ -80,6 +86,8 @@ enum SettingKey {
             terminalNotifies: true,
             terminalServersNotify: true,
             terminalWindowHides: true,
+            calculatorPlaces: 6,
+            calculatorGroups: true,
             // Resume would photograph the window after every change; `MainWindowSetup` saves the frame instead.
             "ApplePersistenceIgnoreState": true,
         ])

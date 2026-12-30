@@ -217,7 +217,7 @@ struct KeepButton: View {
 /// Shown until something is typed.
 struct SheetExample: View {
     var body: some View {
-        Text("Rent: 1,200\nFood: 45 * 7\ntax = 11%\nsum + tax")
+        Text("Rent: 1,200\nFood: 45 * 7\ntaxi about 25\ntax = 11%\nsum + tax")
             .font(.system(size: 14, design: .monospaced))
             .foregroundStyle(.tertiary)
             .allowsHitTesting(false)

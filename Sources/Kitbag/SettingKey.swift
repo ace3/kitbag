@@ -19,6 +19,8 @@ enum SettingKey {
     /// Whether programs on this Mac and on servers may show notifications.
     static let terminalNotifies = "terminalNotifies"
     static let terminalServersNotify = "terminalServersNotify"
+    /// Whether a connection ends by itself when the server stops answering.
+    static let terminalEndsSilent = "terminalEndsSilent"
     /// Hosts whose session tmux or screen keeps, such as `web1: tmux:main`.
     static let sessionKeepers = "sessionKeepers"
     /// `Match exec` commands the user has allowed `ssh -G` to run.
@@ -97,6 +99,7 @@ enum SettingKey {
             terminalServersCopy: true,
             terminalNotifies: true,
             terminalServersNotify: true,
+            terminalEndsSilent: true,
             terminalWindowHides: true,
             calculatorPlaces: 6,
             calculatorGroups: true,

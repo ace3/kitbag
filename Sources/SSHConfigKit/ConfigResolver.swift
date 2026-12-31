@@ -29,6 +29,16 @@ extension ConfigSet {
     /// These collect values from every matching section. For everything else the first value wins.
     static let accumulating: Set<String> = ["identityfile", "certificatefile", "localforward", "remoteforward", "dynamicforward", "sendenv"]
 
+    /// Whether the config sets this option for `ssh <alias>`, or may: a `Match` section that can't be decided here counts if it names the option
+    /// or reads other files.
+    public func decides(_ option: String, for alias: String) -> Bool {
+        let key = option.lowercased(), found = resolve(alias)
+        return found[key] != nil || found.undecided.contains { place in
+            guard let document = files[place.file]?.document, let block = document.blocks.first(where: { $0.headerLine == place.line }) else { return true }
+            return document.lines[block.scope].contains { [key, "include"].contains($0.directive?.key) }
+        }
+    }
+
     /// Reads the files the way ssh does for `ssh <alias>`. `commandResult` says whether a `Match exec`
     /// command would succeed; `nil` leaves that section undecided.
     public func resolve(_ alias: String, user: String? = nil, localUser: String = NSUserName(), commandResult: @escaping (String) -> Bool? = { _ in nil }) -> ConfigResolution {

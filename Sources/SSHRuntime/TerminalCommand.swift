@@ -42,9 +42,11 @@ public struct SessionKeeper: Equatable, Sendable {
 public enum TerminalCommand {
     /// `command` runs there instead of a shell. `agent` is the socket of a private ssh-agent, for keys that ask before each use. Nothing else may borrow such a
     /// key then: not the server through agent forwarding, and no other program through a shared connection.
-    public static func arguments(for alias: String, configPath: String?, keeper: SessionKeeper?, command: String? = nil, agent: String?) -> [String] {
+    /// With `endsWhenSilent`, ssh asks the server now and then whether it is still there, and ends when it gets no answer for about 45 seconds.
+    /// It would wait forever otherwise. These take the place of what the config says, so that is only for a host whose config says nothing.
+    public static func arguments(for alias: String, configPath: String?, keeper: SessionKeeper?, command: String? = nil, agent: String?, endsWhenSilent: Bool = false) -> [String] {
         let command = command ?? keeper?.command
-        var options: [String] = []
+        var options: [String] = endsWhenSilent ? ["ServerAliveInterval=15", "ServerAliveCountMax=3"] : []
         if agent != nil { options += ["ForwardAgent=no", "ControlMaster=no", "ControlPath=none"] }
         // ssh refuses a command of its own next to one from the config.
         if command != nil { options += ["RemoteCommand=none", "RequestTTY=force"] }

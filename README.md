@@ -39,6 +39,7 @@ It is free and open source, and needs no account. What you make with it stays in
 - **A window over any app.** A shortcut you choose brings a terminal down from the top of the screen, and hides it again. What runs in it goes on.
 - **Notifications** when a program asks for one while you look at something else. A click takes you to its tab.
 - **Sessions that survive.** Keep one in tmux or screen on the server, and rejoin it after the connection drops.
+- **No stuck connections.** A connection ends by itself when the server stops answering, and **Disconnect** ends one right away. The tab stays, ready to reconnect.
 
 ### Files
 

@@ -69,6 +69,7 @@ private struct TerminalSettingsView: View {
     @AppStorage(SettingKey.terminalServersCopy) private var serversCopy = true
     @AppStorage(SettingKey.terminalNotifies) private var notifies = true
     @AppStorage(SettingKey.terminalServersNotify) private var serversNotify = true
+    @AppStorage(SettingKey.terminalEndsSilent) private var endsSilent = true
     @ViewState private var areNotificationsOff = false
 
     var body: some View {
@@ -87,6 +88,11 @@ private struct TerminalSettingsView: View {
                 Toggle("Let servers copy to the clipboard", isOn: $serversCopy)
             } header: { Text("Terminal in Kitbag") } footer: {
                 Text("tmux and editors on a server copy this way. Servers can never read the clipboard.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("End a connection when the server stops answering", isOn: $endsSilent)
+            } footer: {
+                Text("After about 45 seconds without an answer, instead of a terminal that is stuck. For new connections from Kitbag to hosts whose config doesn’t set ServerAliveInterval itself.").font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Toggle("From programs on this Mac", isOn: $notifies)

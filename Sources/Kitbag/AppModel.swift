@@ -997,7 +997,7 @@ final class AppModel {
             if group.isQuick { openWindow() }
             return
         }
-        let configPath = isUserConfig ? nil : configPath, home = home
+        let configPath = isUserConfig ? nil : configPath, home = home, endsWhenSilent = endsWhenSilent(alias)
         Task {
             var agent: PrivateAgent?
             if vault.items.contains(where: \.asksFirst) {
@@ -1015,9 +1015,15 @@ final class AppModel {
                 }
             }
             let keeper = task == nil ? keeper(of: alias) : nil
-            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, command: task?.command, agent: agent?.socket), keeper: keeper, task: task, agent: agent, home: home, at: place, waiting: waiting)
+            terminals.open(alias, TerminalCommand.arguments(for: alias, configPath: configPath, keeper: keeper, command: task?.command, agent: agent?.socket, endsWhenSilent: endsWhenSilent), keeper: keeper, task: task, agent: agent, home: home, at: place, waiting: waiting)
             showTerminals(group)
         }
+    }
+
+    /// Whether Kitbag makes ssh give up on a server that stops answering. Not if the config already says how long to wait.
+    private func endsWhenSilent(_ alias: String) -> Bool {
+        guard defaults.bool(forKey: SettingKey.terminalEndsSilent), let config = loaded?.config else { return false }
+        return !config.decides("ServerAliveInterval", for: alias)
     }
 
     /// Brings a terminal to the front, such as after a click on its notification.

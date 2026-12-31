@@ -50,6 +50,10 @@ struct TerminalTabs: View {
                     Button("Split Down", systemImage: "rectangle.split.1x2") { model.splitTerminal(.down, in: group) }
                         .labelStyle(.iconOnly).glassButton(circle: true)
                         .help("Split downward (⇧⌘D)")
+                    Button(session.isLocal ? "Stop Program" : "Disconnect", systemImage: "bolt.slash") { model.terminals.disconnect(session) }
+                        .labelStyle(.iconOnly).glassButton(circle: true)
+                        .disabled(!session.canDisconnect)
+                        .help(session.isLocal ? "Stop \(session.program ?? "the program that runs here"), also when it no longer reacts (⌃⌘.)" : "Disconnect from \(session.alias), also when it no longer answers (⌃⌘.)")
                     SnippetPickerButton(model: model, group: group, session: session).padding(.trailing, 12)
                 }
                 .controlSize(.small)

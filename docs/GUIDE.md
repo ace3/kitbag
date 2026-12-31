@@ -127,6 +127,10 @@ It runs the same `ssh` with the same config, so routes, keys and questions such 
 
 **Keep a session with tmux or screen.** In the host's settings, set **Keep the session in** to `tmux` or `screen` and give the session a name. Connecting then joins that session, or starts it. If the connection drops, click **Reconnect** and go on where you were. The program has to be installed on the server. This is a setting of Kitbag, not part of your SSH config.
 
+**When a connection is stuck.** If the network goes away, `ssh` can wait for the server without end, and the terminal takes no keys. A connection that Kitbag opens therefore asks the server every 15 seconds whether it is still there, and ends after about 45 seconds without an answer. The tab stays with what it showed, and **Reconnect** opens it again. If your config sets `ServerAliveInterval` for the host, that value counts instead. Turn this off under **Settings › Terminal**.
+
+To end one right away, click **Disconnect** above the terminal (the crossed-out bolt), or press ⌃⌘. and confirm. This also works when nothing else does. In a tab on this Mac the same button is **Stop Program**: it ends the program in front, such as an `ssh` you typed yourself, and leaves the shell at its prompt. Kitbag can't end an `ssh` you typed yourself after a silence, because it didn't start it. For that, add `ServerAliveInterval 15` to the host, or to `Host *`.
+
 **Notifications.** Some programs tell the terminal when they are done or need an answer. Kitbag shows that as a notification while you look at something else, and puts an orange dot on the tab. Click the notification to go there. macOS asks once whether Kitbag may show them. To tell yourself when a long command is done, add a line like this one to it:
 
 ```bash
@@ -665,7 +669,7 @@ This protects the file if someone copies it or gets into your Dropbox or bucket.
 Press ⌘, to open them.
 
 - **Read-only folders** (General): for config files that a script or another tool writes. Their hosts are shown but locked until you unlock them.
-- **Terminal:** where **Connect** opens, the shortcut for the terminal window over any app, and the font, Option key and clipboard of the built-in terminal.
+- **Terminal:** where **Connect** opens, the shortcut for the terminal window over any app, and the font, Option key and clipboard of the built-in terminal, and whether a connection ends when the server stops answering.
 - **Calculator:** the shortcut that opens the calculator window over any app.
 - **Commands:** the `Match exec` commands you have allowed.
 - **Appearance:** light or dark, accent color, and window style.
@@ -694,6 +698,7 @@ Press ⌘, to open them.
 | ⌘T | New tab like the open one, or on this Mac if none is open |
 | ⌘W | In the terminal: close the pane, or the tab if it has only one |
 | ⇧⌘K | In the terminal: insert a snippet |
+| ⌃⌘. | In the terminal: disconnect, or stop the program in a tab on this Mac |
 | ⇧⌘[, ⇧⌘] | In the terminal: previous or next tab |
 | ⌘[, ⌘] | In the terminal: previous or next pane. In Files: back or forward |
 | ⌃⌘←, ⌃⌘→, ⌃⌘↑, ⌃⌘↓ | In the terminal: go to the pane on that side |

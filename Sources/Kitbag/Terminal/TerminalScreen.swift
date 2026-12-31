@@ -63,6 +63,19 @@ final class TerminalScreen {
         _ = terminal.updateUiClosed()
     }
 
+    /// Ends the program in front and keeps the terminal: a shell goes back to its prompt. A connection has no shell on this Mac behind it, so it ends.
+    func endProgram() {
+        guard let process = terminal.process, process.running else { return }
+        let shell = process.shellPid, front = tcgetpgrp(process.childfd), group = front > 0 ? front : shell
+        guard shell > 0 else { return }
+        kill(-group, SIGHUP)
+        // ssh may be stuck where it doesn't listen, and a program can choose not to.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard process.running, process.shellPid == shell, tcgetpgrp(process.childfd) == group else { return }
+            kill(-group, SIGKILL)
+        }
+    }
+
     /// With the colors as they are now, because SwiftTerm keeps those of the look it started in.
     func applyColors(_ look: NSAppearance) {
         look.performAsCurrentDrawingAppearance {

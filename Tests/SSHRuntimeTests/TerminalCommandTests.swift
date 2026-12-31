@@ -8,6 +8,11 @@ import Testing
         #expect(arguments == ["/bin/zsh", "-l", "-c", "exec \"$0\" \"$@\"", "/usr/bin/env", "/usr/bin/ssh", "--", "web1"])
     }
 
+    @Test func aConnectionThatEndsWhenTheServerIsSilent() {
+        let arguments = TerminalCommand.arguments(for: "web1", configPath: nil, keeper: nil, agent: nil, endsWhenSilent: true)
+        #expect(arguments.suffix(7) == ["/usr/bin/ssh", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", "web1"])
+    }
+
     @Test func aKeyThatAsksFirstIsNotPassedOn() {
         let arguments = TerminalCommand.arguments(for: "web1", configPath: "/c", keeper: nil, agent: "/a/agent")
         #expect(arguments.contains("SSH_AUTH_SOCK=/a/agent"))

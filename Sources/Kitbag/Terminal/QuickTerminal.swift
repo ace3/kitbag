@@ -104,6 +104,7 @@ final class QuickTerminalPanel: NSPanel, NSWindowDelegate {
         case ("g", []): screen?.find(.nextMatch)
         case ("g", .shift): screen?.find(.previousMatch)
         case ("k", .shift): if group.selected?.phase == .running { group.isPickingSnippet = true }
+        case (".", .control): if let session = group.selected { model.terminals.disconnect(session) }
         case ("+", _), ("=", _): model.terminals.changeSize(by: 1)
         case ("-", _): model.terminals.changeSize(by: -1)
         case ("]", []): group.selectAdjacentPane(1)

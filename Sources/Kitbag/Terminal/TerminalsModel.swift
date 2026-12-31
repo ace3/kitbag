@@ -31,6 +31,8 @@ final class TerminalSession: Identifiable {
     let isLocal: Bool
     /// The folder of a local shell and what runs in it.
     fileprivate(set) var place = ""
+    /// What a local shell runs right now, as of the last look.
+    fileprivate(set) var program: String?
     @ObservationIgnored fileprivate var start = ContinuousClock.now
     var waiting: Waiting?
     fileprivate(set) var keeper: SessionKeeper?
@@ -48,6 +50,9 @@ final class TerminalSession: Identifiable {
     var isInSight: Bool { screen.view.window?.isKeyWindow == true }
 
     fileprivate init(alias: String, isLocal: Bool) { (self.alias, self.isLocal) = (alias, isLocal) }
+
+    /// Whether something can end while the terminal stays: a connection, or the program a shell of this Mac runs.
+    var canDisconnect: Bool { phase == .running && (!isLocal || program != nil) }
 
     /// Different after reconnecting.
     var screenID: ObjectIdentifier { ObjectIdentifier(screen) }
@@ -181,8 +186,9 @@ final class TerminalsModel {
     func updatePlaces(in group: TerminalGroup) {
         for session in group.sessions where session.isLocal && session.phase == .running {
             let folder = session.screen.folder.map { $0 == NSHomeDirectory() ? "~" : ($0 as NSString).lastPathComponent }
-            let new = [session.screen.runningProgram, folder].compactMap(\.self).joined(separator: " in ")
+            let program = session.screen.runningProgram, new = [program, folder].compactMap(\.self).joined(separator: " in ")
             if new != session.place { session.place = new }
+            if program != session.program { session.program = program }
         }
     }
 
@@ -220,6 +226,7 @@ final class TerminalsModel {
         screen.onEnd = { [weak self, weak session, weak screen] code in
             guard let self, let session, session.screen === screen else { return }
             session.phase = .ended(code)
+            session.program = nil
             dropAgent(of: session)
             // Left with `exit`. Anything else stays to be read. A shell of this Mac ends with the code of its
             // last command, which says nothing, unless it couldn't even start.
@@ -266,12 +273,31 @@ final class TerminalsModel {
             alert.messageText = first.isLocal ? "Close this \(isTab ? "tab" : "pane")?" : "Close the connection to “\(first.alias)”?"
             alert.informativeText = first.isLocal ? "“\(first.screen.runningProgram ?? "A program")” is still running in it and will stop." : first.keeper.map { "\($0.program.rawValue) keeps your programs running on the server." } ?? "Programs you started there may stop."
         }
-        alert.addButton(withTitle: "Close")
+        ask(alert, "Close", about: first) { [weak self] in self?.end(closing) }
+    }
+
+    /// Ends the connection, or the program a shell of this Mac runs, and keeps the terminal with what it shows.
+    /// For a connection that no longer answers, which ssh may wait for without end.
+    func disconnect(_ session: TerminalSession) {
+        guard isBusy(session) else { return }
+        let alert = NSAlert(), program = session.screen.runningProgram ?? "A program"
+        alert.messageText = session.isLocal ? "Stop “\(program)”?" : "Disconnect from “\(session.alias)”?"
+        alert.informativeText = session.isLocal ? "It ends as if you had closed its terminal, also when it no longer reacts. The terminal stays open."
+            : (session.keeper.map { "\($0.program.rawValue) keeps your programs running on the server." } ?? "Programs you started there may stop.") + " The terminal stays, and you can reconnect in it."
+        ask(alert, session.isLocal ? "Stop" : "Disconnect", about: session) { [weak self] in
+            // It may have ended by itself meanwhile, and then a shell would be in front.
+            guard let self, isBusy(session) else { return }
+            session.screen.endProgram()
+        }
+    }
+
+    private func ask(_ alert: NSAlert, _ action: String, about session: TerminalSession, then act: @escaping () -> Void) {
+        alert.addButton(withTitle: action)
         alert.addButton(withTitle: "Cancel")
         // Kitbag may not be the front app there, and a question of its own could end up behind that one.
-        if group(of: first)?.isQuick == true, let window = quickWindow() {
-            alert.beginSheetModal(for: window) { [weak self] in if $0 == .alertFirstButtonReturn { self?.end(closing) } }
-        } else if alert.runModal() == .alertFirstButtonReturn { end(closing) }
+        if group(of: session)?.isQuick == true, let window = quickWindow() {
+            alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { act() } }
+        } else if alert.runModal() == .alertFirstButtonReturn { act() }
     }
 
     private func end(_ closing: [TerminalSession]) {

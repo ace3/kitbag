@@ -213,6 +213,13 @@ let extraFile = "Host vm\n    HostName 127.0.0.1\n    ProxyJump box\n"
         #expect(try ConfigSet(rootPath: sandbox.config, home: sandbox.home.path).resolve("box")["port"]?.value == "1")
     }
 
+    @Test func anOptionTheConfigMayDecide() throws {
+        let sandbox = try Sandbox(config: "Host set\n\tServerAliveInterval 60\nMatch originalhost maybe exec \"true\"\n\tServerAliveInterval 0\nMatch originalhost other exec \"true\"\n\tPort 5\nHost s*\n\tPort 1\n")
+        let set = try ConfigSet(rootPath: sandbox.config, home: sandbox.home.path)
+        #expect(set.decides("serveraliveinterval", for: "set") && set.decides("ServerAliveInterval", for: "maybe"))
+        #expect(!set.decides("ServerAliveInterval", for: "other") && !set.decides("ServerAliveInterval", for: "sunny"))
+    }
+
     @Test func undecidedCommandsAreReported() throws {
         let sandbox = try Sandbox(config: "Match originalhost box exec \"true\"\n\tPort 5\nHost box\n\tPort 1\n")
         let set = try ConfigSet(rootPath: sandbox.config, home: sandbox.home.path)

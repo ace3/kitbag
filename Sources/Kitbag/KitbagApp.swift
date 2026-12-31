@@ -341,6 +341,7 @@ private struct TerminalMenu: View {
             Button("Find Previous") { group.selected?.screen.find(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
             Divider()
             Button("Insert Snippet…") { if group.selected?.phase == .running { group.isPickingSnippet = true } }.keyboardShortcut("k", modifiers: [.command, .shift])
+            Button("Disconnect or Stop Program…") { if let session = group.selected { terminals.disconnect(session) } }.keyboardShortcut(keys(".", [.command, .control], hasSession))
             Divider()
             Button("Bigger Text") { terminals.changeSize(by: 1) }.keyboardShortcut("+", modifiers: .command)
             Button("Smaller Text") { terminals.changeSize(by: -1) }.keyboardShortcut("-", modifiers: .command)
